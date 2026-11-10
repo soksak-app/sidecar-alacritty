@@ -1,5 +1,6 @@
 # Changelog
 
+- S261: The service installs its handlers of SIGTERM and SIGINT before its start record, so a stop request during its setup ends it through its cleanup, and the flush at its exit waits for the writer without a time limit.
 - S250: The file watch cases of core (copy `alacritty-core/tests/fixtures/file-watch/cases.json`) choose the backend of each file watch: the policy file stays on the kqueue code of the sidecar, which no candidate library matches in its cases, and the service folder of `endpoint.json` and the messaging folder are watched through `alacritty-core/src/folder_watch.rs` (`notify` 8.2 FsEventWatcher). `make measure-watch-candidates` runs every case against each candidate.
 - S230: The release rows S230, S218, S208, S198, S193 and S194 are complete: the release v0.0.8 (S246) contains the items that each of them waited for.
 - S260: A push to main runs only the checks; a person starts a release with `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`.

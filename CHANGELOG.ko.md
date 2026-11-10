@@ -1,5 +1,6 @@
 # Changelog
 
+- S261: 서비스는 SIGTERM과 SIGINT의 handler를 start record보다 먼저 설치하므로 설정 중의 stop 요청도 정리 경로로 서비스를 끝내고, 종료 때의 flush는 시간 한도 없이 writer를 기다린다.
 - S250: core의 파일 감시 case(사본 `alacritty-core/tests/fixtures/file-watch/cases.json`)가 각 파일 감시의 backend를 고른다. 정책 파일은 그 case에서 어느 후보 library도 맞지 않으므로 sidecar의 kqueue 코드에 남고, `endpoint.json`의 서비스 폴더와 메시징 폴더는 `alacritty-core/src/folder_watch.rs`(`notify` 8.2 FsEventWatcher)로 감시한다. `make measure-watch-candidates`는 각 후보에 모든 case를 실행한다.
 - S230: release 행 S230, S218, S208, S198, S193, S194가 완료되었다. release v0.0.8(S246)이 각 행이 기다린 항목을 담는다.
 - S260: main push는 검사만 실행한다. 사람이 `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`으로 release를 시작한다.
