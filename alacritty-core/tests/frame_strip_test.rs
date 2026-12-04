@@ -1,7 +1,5 @@
 use soksak_sidecar_alacritty_core::TerminalTheme;
-use soksak_sidecar_alacritty_core::platform::darwin::frame::{
-    CursorRender, Frame, UnfocusedCursor, metrics,
-};
+use soksak_sidecar_alacritty_core::frame::{CursorRender, Frame, UnfocusedCursor, metrics};
 use soksak_sidecar_alacritty_core::protocol::{
     Cell, Cursor, CursorShape, InlineImagePlacement, Preedit, Screen,
 };
@@ -356,7 +354,8 @@ fn the_strip_frame_draws_only_the_strips_of_changed_rows() {
 }
 
 // A frame draws into a surface that the host does not hold. Holding the drawn surface moves the next draw to another
-// surface, and releasing it lets a later draw use it again; both frames keep this pool.
+// surface, and releasing it lets a later draw use it again; both frames keep this pool. Only macOS has the lease mode.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_held_surface_is_not_drawn_into_until_it_is_released() {
     let metrics = metrics(13.0, 1.0);
@@ -419,12 +418,23 @@ fn a_held_surface_is_not_drawn_into_until_it_is_released() {
     }
 }
 
+// A Linux host copies each frame and holds none (core docs/spec/native-surfaces.md#image-frames-on-linux), so a frame of
+// Linux refuses a hold and a release.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_linux_frame_refuses_a_hold_and_a_release() {
+    let frame = Frame::new_strip(64, 32).expect("strip frame");
+    let refused = Err("image lease is not implemented on linux".to_string());
+    assert_eq!(frame.hold(0), refused, "a hold is refused");
+    assert_eq!(frame.release(0), refused, "a release is refused");
+}
+
 // The image surface of a session draws on the strip frame, which redraws only the rows that changed; the CoreGraphics frame
 // draws every cell on every frame.
 #[cfg(feature = "diagnostics")]
 #[test]
 fn an_image_surface_of_a_session_draws_on_the_strip_frame() {
-    use soksak_sidecar_alacritty_core::platform::darwin::frame::default_font;
+    use soksak_sidecar_alacritty_core::frame::default_font;
     use soksak_sidecar_alacritty_core::platform::{ImageConfiguration, ImageState};
     let configuration = ImageConfiguration {
         name: "view".to_string(),
@@ -574,7 +584,9 @@ fn a_scrolled_strip_frame_has_the_pixels_of_the_coregraphics_frame() {
 }
 
 // The draws of a frame create the color space, the font and the default colors once while the font and the colors stay,
-// and a bitmap context once for each target of the pool (S239): a draw that changes rows creates nothing more.
+// and a bitmap context once for each target of the pool (S239): a draw that changes rows creates nothing more. On Linux the
+// draws create the cairo surface over the memfd, the row surface, a context of each, the pango context, the layout and the
+// font description once.
 #[cfg(feature = "diagnostics")]
 #[test]
 fn the_draws_of_a_frame_create_the_paint_objects_once() {
@@ -591,10 +603,14 @@ fn the_draws_of_a_frame_create_the_paint_objects_once() {
         .draw_with_theme(&screen, &metrics, cursor, &theme)
         .expect("first draw");
     let first = frame.paint_creations();
-    assert_eq!(
-        first, 5,
-        "the first draw creates a context, a font, a color space and two colors"
+    #[cfg(target_os = "macos")]
+    let (count, created) = (5, "a context, a font, a color space and two colors");
+    #[cfg(target_os = "linux")]
+    let (count, created) = (
+        7,
+        "two cairo surfaces and their contexts, a pango context and layout and a font description",
     );
+    assert_eq!(first, count, "the first draw creates {created}");
     for (index, ch) in ["#", "%", "&"].into_iter().enumerate() {
         screen.lines[index % 3][3].ch = Some(ch.into());
         frame
@@ -656,7 +672,7 @@ fn a_draw_serializes_only_the_changed_rows() {
 
 // The composition copies into a target only the rows whose strips differ from those that the target holds from its own last
 // draw, and the rows under the cursor of that draw and of this one (S238); each draw has the pixels of a CoreGraphics frame,
-// also when a held surface moves a draw to another target whose last draw is older.
+// also when a held surface moves a draw to another target whose last draw is older. A Linux frame has one target.
 #[test]
 fn a_target_composes_only_the_rows_that_differ_from_its_last_draw() {
     let metrics = metrics(13.0, 1.0);
@@ -685,35 +701,39 @@ fn a_target_composes_only_the_rows_that_differ_from_its_last_draw() {
         3,
         "the first draw composes every row"
     );
-    let first = strip.id();
     screen.lines[2][1].ch = Some("#".into());
     assert_eq!(
         draw(&screen, "changed row"),
         1,
         "the same target composes the one changed row"
     );
-    strip.hold(first).expect("hold");
-    screen.lines[1][4].ch = Some("%".into());
-    assert_eq!(
-        draw(&screen, "new target"),
-        3,
-        "a new target composes every row"
-    );
-    let second = strip.id();
-    assert_ne!(second, first, "a held surface is not drawn into");
-    strip.hold(second).expect("hold the second");
-    strip.release(first).expect("release");
-    screen.lines[2][3].ch = Some("&".into());
-    assert_eq!(
-        draw(&screen, "older target"),
-        2,
-        "a target composes the rows that changed since its own last draw"
-    );
-    assert_eq!(
-        strip.id(),
-        first,
-        "the released surface is drawn into again"
-    );
+    // Only macOS has the lease mode that holds a target and moves a draw to another one.
+    #[cfg(target_os = "macos")]
+    {
+        let first = strip.id();
+        strip.hold(first).expect("hold");
+        screen.lines[1][4].ch = Some("%".into());
+        assert_eq!(
+            draw(&screen, "new target"),
+            3,
+            "a new target composes every row"
+        );
+        let second = strip.id();
+        assert_ne!(second, first, "a held surface is not drawn into");
+        strip.hold(second).expect("hold the second");
+        strip.release(first).expect("release");
+        screen.lines[2][3].ch = Some("&".into());
+        assert_eq!(
+            draw(&screen, "older target"),
+            2,
+            "a target composes the rows that changed since its own last draw"
+        );
+        assert_eq!(
+            strip.id(),
+            first,
+            "the released surface is drawn into again"
+        );
+    }
     screen.cursor.row = 2;
     assert_eq!(
         draw(&screen, "moved cursor"),

@@ -2,9 +2,7 @@
 // content and a one-line scroll of a full screen. It measures time, so it runs only when named:
 // `cargo test --release -p soksak-sidecar-alacritty-core --test frame_benchmark_test -- --ignored --nocapture`.
 use soksak_sidecar_alacritty_core::TerminalTheme;
-use soksak_sidecar_alacritty_core::platform::darwin::frame::{
-    CursorRender, Frame, UnfocusedCursor, metrics,
-};
+use soksak_sidecar_alacritty_core::frame::{CursorRender, Frame, UnfocusedCursor, metrics};
 use soksak_sidecar_alacritty_core::protocol::{Cell, Cursor, CursorShape, Screen};
 
 const WIDTH: u32 = 1520;

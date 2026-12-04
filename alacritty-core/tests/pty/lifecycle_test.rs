@@ -108,7 +108,7 @@ async fn output_that_nothing_consumes_stops_the_reads_at_the_bound() {
     let mut same = 0;
     while same < 50 {
         tokio::time::sleep(Duration::from_millis(20)).await;
-        let written = service.pty_measurement(&session_id).unwrap().written;
+        let written = service.written_output(&session_id).unwrap();
         assert!(
             written <= OUTPUT_BOUND,
             "the reader read {written} bytes while nothing consumed the output"
@@ -378,7 +378,7 @@ async fn a_write_ends_when_a_program_reads_it_without_any_output() {
         .write(&session_id, WriteOrigin::Person, lines(2 * 1024 * 1024 / 5))
         .unwrap();
     let finished = timeout(Duration::from_secs(20), write).await;
-    let written = service.pty_measurement(&session_id).unwrap();
+    let written = service.written_output(&session_id).unwrap();
     service.close(&session_id).unwrap();
     finished
         .unwrap_or_else(|_| panic!("the write did not end: {written:?}"))

@@ -1,5 +1,6 @@
 # Changelog
 
+- S259-1: The sidecar builds and passes its tests on Linux x86_64: frames are drawn with Pango and Cairo into a sealed memfd, with the strip store and the composition of the macOS strip frame and each row drawn whole into a row surface, and the descriptor travels with its image envelope over `SCM_RIGHTS`; the Linux modules of locale, processes, process watch, file watch, clock and stall dump replace the macOS modules there, and PTY output ends at `EIO`. The host of the scroll read test sends its ticks one frame of the refresh rate that it declares apart, as a display does. Verification: Red of the build (168 errors) and of the cut-row strip, frame record, lease and process start tests, then Green of the workspace tests, the diagnostics and fault-injection tests and clippy on Linux.
 - S258: The version is 0.0.13, so the release run publishes S257.
 - S257: A reconnect releases the requested image of the earlier client with its image state and leaves the surface headless, so the background session of a hidden tab opens the surface after an application restart instead of being refused with `imageAttached` (core F1161).
 - S256: The version is 0.0.12, so the release run publishes S255.

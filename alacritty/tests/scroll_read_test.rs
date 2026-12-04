@@ -5,6 +5,8 @@
 #[allow(dead_code)]
 #[path = "../src/engine.rs"]
 mod engine;
+#[path = "../../alacritty-core/tests/support/host_output_test.rs"]
+mod host_output;
 
 use engine::AlacrittyEngine;
 use serde_json::{Value, json};
@@ -16,6 +18,11 @@ use soksak_sidecar_alacritty_core::protocol::{
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines};
 
+/// The refresh rate of the display that the test models. A display delivers one tick per frame of this rate, so the test
+/// sends a tick no sooner than one frame after the previous one: ticks sent at once ended a quiet wait of 6 ticks before
+/// `less` drew the scroll that the Linux terminal delivered to it, and the read answered `changed: false` (3 of 30 runs).
+const REFRESH_RATE: u32 = 120;
+
 /// The sidecar of one test: the writer of its requests, the lines of its output and the folder of its events.
 struct Sidecar {
     to_serve: DuplexStream,
@@ -24,6 +31,8 @@ struct Sidecar {
     _logs: tempfile::TempDir,
     /// The ticks sent so far, which number the next one.
     ticks: u64,
+    /// The time of the last tick, after which the next tick waits one frame of REFRESH_RATE.
+    last_tick: Option<tokio::time::Instant>,
     /// Whether a frame request is answered at once with a tick.
     answer_frames: bool,
     /// The frame requests that wait for their tick while `answer_frames` is false.
@@ -43,7 +52,7 @@ impl Sidecar {
             .expect("start the writer of the events"),
         );
         let (to_serve, serve_in) = tokio::io::duplex(1 << 20);
-        let (serve_out, from_serve) = tokio::io::duplex(16 * 1024 * 1024);
+        let (serve_out, from_serve) = host_output::pair(16 * 1024 * 1024);
         let engine_factory = Arc::new(|| Box::new(AlacrittyEngine::new()) as Box<dyn Engine>);
         let port_events = events.clone();
         let factory = Arc::new(move || {
@@ -75,6 +84,7 @@ impl Sidecar {
             _task: task,
             _logs: logs,
             ticks: 0,
+            last_tick: None,
             answer_frames: true,
             held: Vec::new(),
             changed: false,
@@ -90,9 +100,13 @@ impl Sidecar {
     }
 
     async fn tick(&mut self, want: &Value) {
+        if let Some(last) = self.last_tick {
+            tokio::time::sleep_until(last + std::time::Duration::from_secs(1) / REFRESH_RATE).await;
+        }
+        self.last_tick = Some(tokio::time::Instant::now());
         self.ticks += 1;
         let tick = json!({"surface": "s1", "body": {"image": {"tick": {
-            "name": want["name"], "generation": want["generation"], "sequence": self.ticks, "refreshRate": 120}}}});
+            "name": want["name"], "generation": want["generation"], "sequence": self.ticks, "refreshRate": REFRESH_RATE}}}});
         self.to_serve
             .write_all(format!("{tick}\n").as_bytes())
             .await
@@ -274,7 +288,7 @@ async fn a_scroll_read_in_less_shows_the_later_lines_and_restores_the_screen() {
     assert_eq!(body["changed"], true, "{first}");
     assert_eq!(body["restored"], true, "{first}");
     assert_eq!(body["quiet"], 6, "{first}");
-    assert_eq!(body["refreshRate"], 120, "{first}");
+    assert_eq!(body["refreshRate"], REFRESH_RATE, "{first}");
     assert_eq!(body["text"][0], "line 0051", "{first}");
     for step in ["scroll", "restore"] {
         let settled = body["settledBy"][step].as_str().unwrap_or_default();
