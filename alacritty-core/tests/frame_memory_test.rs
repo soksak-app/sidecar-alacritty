@@ -1,5 +1,9 @@
+// The bounds of this file read the physical footprint (proc_pid_rusage) and the malloc zones of macOS, and their limits
+// are measured on macOS (S110); a Linux frame has no measured bound yet (S259-3).
+#![cfg(target_os = "macos")]
+
 use soksak_sidecar_alacritty_core::TerminalTheme;
-use soksak_sidecar_alacritty_core::platform::darwin::frame::{
+use soksak_sidecar_alacritty_core::frame::{
     CursorRender, Frame, Metrics, UnfocusedCursor, metrics,
 };
 use soksak_sidecar_alacritty_core::protocol::{Cell, Cursor, CursorShape, Screen};

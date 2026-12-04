@@ -6,6 +6,8 @@
 mod catalog_test;
 #[path = "support/events_test.rs"]
 mod events_test;
+#[path = "support/host_output_test.rs"]
+mod host_output;
 
 use events_test::TestEvents;
 
@@ -228,7 +230,7 @@ async fn serve_with(
     input: &[u8],
 ) -> Vec<String> {
     let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-    let (serve_out, from_serve) = tokio::io::duplex(64 * 1024);
+    let (serve_out, from_serve) = host_output::pair(64 * 1024);
     let handle = events.handle();
     let task = tokio::spawn(async move {
         let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;
@@ -278,7 +280,7 @@ async fn serve_until(
     until: &str,
 ) {
     let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-    let (serve_out, from_serve) = tokio::io::duplex(64 * 1024);
+    let (serve_out, from_serve) = host_output::pair(64 * 1024);
     let handle = events.handle();
     let task = tokio::spawn(async move {
         let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;
@@ -320,6 +322,12 @@ async fn a_served_surface_records_its_frames_with_reasons() {
         // The draw time is attributed to its steps, which do not exceed it, and the record names
         // the rows that the draw drew and the time of the screen hash.
         let fields = &frame["fields"];
+        // The target of macOS is the global identifier of its IOSurface, which is never 0; the one target of a Linux frame,
+        // its memfd, has the identifier 0.
+        #[cfg(target_os = "macos")]
+        let target_named = fields["target"].as_u64().is_some_and(|target| target > 0);
+        #[cfg(target_os = "linux")]
+        let target_named = fields["target"].as_u64() == Some(0);
         let steps = [
             "layout_us",
             "cells_us",
@@ -336,7 +344,7 @@ async fn a_served_surface_records_its_frames_with_reasons() {
                 && fields["rows_drawn"].is_u64()
                 && fields["rows_serialized"].is_u64()
                 && fields["hash_us"].is_u64()
-                && fields["target"].as_u64().is_some_and(|target| target > 0)
+                && target_named
                 && fields["targets"]
                     .as_u64()
                     .is_some_and(|targets| targets >= 1)
@@ -452,7 +460,7 @@ async fn serve_slowly(
     let factory: Arc<dyn Fn() -> Arc<dyn SessionPort> + Send + Sync> =
         Arc::new(move || port.clone() as Arc<dyn SessionPort>);
     let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-    let (serve_out, from_serve) = tokio::io::duplex(output_capacity);
+    let (serve_out, from_serve) = host_output::pair(output_capacity);
     let handle = events.handle();
     let task = tokio::spawn(async move {
         let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;
@@ -701,7 +709,7 @@ async fn an_inline_image_command_that_cannot_be_applied_is_an_error_record() {
     let factory: Arc<dyn Fn() -> Arc<dyn SessionPort> + Send + Sync> =
         Arc::new(move || port.clone() as Arc<dyn SessionPort>);
     let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-    let (serve_out, from_serve) = tokio::io::duplex(64 * 1024);
+    let (serve_out, from_serve) = host_output::pair(64 * 1024);
     let handle = events.handle();
     let task = tokio::spawn(async move {
         let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;
@@ -1500,7 +1508,7 @@ async fn an_open_without_image_for_a_surface_with_an_image_is_refused_and_its_ou
     let factory: Arc<dyn Fn() -> Arc<dyn SessionPort> + Send + Sync> =
         Arc::new(move || port.clone() as Arc<dyn SessionPort>);
     let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-    let (serve_out, from_serve) = tokio::io::duplex(64 * 1024);
+    let (serve_out, from_serve) = host_output::pair(64 * 1024);
     let handle = events.handle();
     let task = tokio::spawn(async move {
         let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;
@@ -1631,7 +1639,7 @@ async fn each_mouse_mode_change_and_each_wheel_route_is_recorded_with_the_modes_
     let factory: Arc<dyn Fn() -> Arc<dyn SessionPort> + Send + Sync> =
         Arc::new(move || port.clone() as Arc<dyn SessionPort>);
     let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-    let (serve_out, from_serve) = tokio::io::duplex(64 * 1024);
+    let (serve_out, from_serve) = host_output::pair(64 * 1024);
     let handle = events.handle();
     let task = tokio::spawn(async move {
         let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;
@@ -1752,7 +1760,7 @@ async fn a_request_in_progress_after_the_bound_is_the_event_request_waiting_with
     let factory: Arc<dyn Fn() -> Arc<dyn SessionPort> + Send + Sync> =
         Arc::new(move || port.clone() as Arc<dyn SessionPort>);
     let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-    let (serve_out, from_serve) = tokio::io::duplex(64 * 1024);
+    let (serve_out, from_serve) = host_output::pair(64 * 1024);
     let handle = events.handle();
     let task = tokio::spawn(async move {
         let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;
@@ -1833,7 +1841,7 @@ async fn serve_leased() -> LeasedSurface {
     let factory: Arc<dyn Fn() -> Arc<dyn SessionPort> + Send + Sync> =
         Arc::new(move || port.clone() as Arc<dyn SessionPort>);
     let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-    let (serve_out, from_serve) = tokio::io::duplex(64 * 1024);
+    let (serve_out, from_serve) = host_output::pair(64 * 1024);
     let handle = events.handle();
     tokio::spawn(async move {
         let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;
@@ -2024,7 +2032,7 @@ impl HostedSurface {
         let factory: Arc<dyn Fn() -> Arc<dyn SessionPort> + Send + Sync> =
             Arc::new(move || port.clone() as Arc<dyn SessionPort>);
         let (mut to_serve, serve_in) = tokio::io::duplex(64 * 1024);
-        let (serve_out, from_serve) = tokio::io::duplex(64 * 1024);
+        let (serve_out, from_serve) = host_output::pair(64 * 1024);
         let handle = events.handle();
         tokio::spawn(async move {
             let _ = serve(engine_factory, serve_in, serve_out, factory, handle).await;

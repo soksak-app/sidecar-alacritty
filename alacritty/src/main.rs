@@ -4,7 +4,7 @@ use engine::AlacrittyEngine;
 use soksak_sidecar_alacritty_core::Engine;
 use soksak_sidecar_alacritty_core::arguments;
 use soksak_sidecar_alacritty_core::events::EventLog;
-use soksak_sidecar_alacritty_core::platform::darwin::stall_sample::sample_threads;
+use soksak_sidecar_alacritty_core::platform::stall_sample::sample_threads;
 use soksak_sidecar_alacritty_core::service::{
     Termination, canonical_config_dir, record_end, serve_persistent,
 };
