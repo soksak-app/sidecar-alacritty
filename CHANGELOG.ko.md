@@ -1,5 +1,6 @@
 # Changelog
 
+- S259-2: CI가 macOS와 Linux runner에서 `make test`를 실행하고, release run이 각 runner에서 release file을 build해 둘을 한 tag 아래 게시하므로 release에 linux-x64 artifact가 있다. Verification: workflow test의 Red(`ci.yml must run on darwin-arm64 and linux-x64 runners`), 그 뒤 Green(workflow test가 통과한다).
 - S259-1: sidecar가 Linux x86_64에서 build되고 test를 통과한다. Frame은 macOS strip frame의 strip store와 composition을 갖추고 각 행을 row surface에 통째로 그리며 Pango와 Cairo로 sealed memfd에 그려지고, descriptor는 image envelope과 함께 `SCM_RIGHTS`로 간다. locale, process, process watch, file watch, clock, stall dump의 Linux module이 그곳에서 macOS module을 대신하고, PTY 출력은 `EIO`에서 끝난다. Scroll read test의 host는 display처럼 선언한 refresh rate의 한 frame 간격으로 tick을 보낸다. Verification: build(168 error)와 잘린 행 strip, frame record, lease, process 시작 test의 Red, 그 뒤 Linux에서 workspace test, diagnostics와 fault-injection test, clippy의 Green.
 - S258: version은 0.0.13이며 release run이 S257를 게시한다.
 - S257: Reconnect가 이전 client의 image 상태와 함께 요청 image도 놓고 surface를 headless로 남긴다. 그래서 application 재시작 뒤 숨은 tab의 background session이 `imageAttached`로 거부되지 않고 surface를 연다(core F1161).
