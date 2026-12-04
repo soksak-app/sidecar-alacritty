@@ -1,5 +1,6 @@
 # Changelog
 
+- S259-2: CI가 macOS와 Linux runner에서 `make test`를 실행하고, release run이 각 runner에서 release file을 build해 둘을 한 tag 아래 게시하므로 release에 linux-x64 artifact가 있다. Verification: workflow test의 Red(`ci.yml must run on darwin-arm64 and linux-x64 runners`), 그 뒤 Green(workflow test가 통과한다).
 - S259-1: sidecar가 Linux x86_64에서 build되고 test를 통과한다. Frame은 macOS strip frame의 strip store와 composition을 갖추고 각 행을 row surface에 통째로 그리며 Pango와 Cairo로 sealed memfd에 그려지고, descriptor는 image envelope과 함께 `SCM_RIGHTS`로 간다. locale, process, process watch, file watch, clock, stall dump의 Linux module이 그곳에서 macOS module을 대신하고, PTY 출력은 `EIO`에서 끝난다. Scroll read test의 host는 display처럼 선언한 refresh rate의 한 frame 간격으로 tick을 보낸다. Verification: build(168 error)와 잘린 행 strip, frame record, lease, process 시작 test의 Red, 그 뒤 Linux에서 workspace test, diagnostics와 fault-injection test, clippy의 Green.
 - S261: 서비스는 SIGTERM과 SIGINT의 handler를 start record보다 먼저 설치하므로 설정 중의 stop 요청도 정리 경로로 서비스를 끝내고, 종료 때의 flush는 시간 한도 없이 writer를 기다린다.
 - S250: core의 파일 감시 case(사본 `alacritty-core/tests/fixtures/file-watch/cases.json`)가 각 파일 감시의 backend를 고른다. 정책 파일은 그 case에서 어느 후보 library도 맞지 않으므로 sidecar의 kqueue 코드에 남고, `endpoint.json`의 서비스 폴더와 메시징 폴더는 `alacritty-core/src/folder_watch.rs`(`notify` 8.2 FsEventWatcher)로 감시한다. `make measure-watch-candidates`는 각 후보에 모든 case를 실행한다.
