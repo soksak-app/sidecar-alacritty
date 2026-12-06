@@ -1,5 +1,6 @@
 # Changelog
 
+- S230: release 행 S230, S218, S208, S198, S193, S194가 완료되었다. release v0.0.8(S246)이 각 행이 기다린 항목을 담는다.
 - S260: main push는 검사만 실행한다. 사람이 `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`으로 release를 시작한다.
 - S231: process watch가 kqueue를 `AsyncFd::register_with_interest`로 등록하므로(S233) `make test`의 clippy 실행이 main에서 통과한다.
 - S258: version은 0.0.13이며 release run이 S257를 게시한다.

@@ -1,5 +1,6 @@
 # Changelog
 
+- S230: The release rows S230, S218, S208, S198, S193 and S194 are complete: the release v0.0.8 (S246) contains the items that each of them waited for.
 - S260: A push to main runs only the checks; a person starts a release with `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`.
 - S231: The clippy run of `make test` passes on main, because the process watch registers its kqueue with `AsyncFd::register_with_interest` (S233).
 - S258: The version is 0.0.13, so the release run publishes S257.
