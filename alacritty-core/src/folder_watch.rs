@@ -8,7 +8,8 @@ use notify::{RecursiveMode, Watcher};
 use std::path::Path;
 
 /// Watches `folder` without recursion through a watcher of its own and gives each report to `report`, on the thread of
-/// the watcher. The watch holds the folder when this returns; dropping the watcher ends the watch.
+/// the watcher; dropping the watcher ends the watch. A change made right after this returns is reported, which the cases
+/// of `alacritty-core/tests/fixtures/file-watch/sidecar-cases.json` judge in 50 rounds each.
 pub fn watch_folder(
     folder: &Path,
     report: impl Fn(notify::Result<notify::Event>) + Send + 'static,

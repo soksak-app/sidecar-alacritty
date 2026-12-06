@@ -1,0 +1,32 @@
+{
+  "description": "Cases of this repository in the format of cases.json, run by the same runner. The case a-write-right-after-the-answer-is-seen of cases.json judges a change right after the answer only through a watch with recursion; these cases judge it for a watch without recursion, as the service watches the folder of endpoint.json before its ready line and a registration watches its messaging folder before its answer. Each round watches a new folder and changes it at once after the answer.",
+  "eventBoundMs": 2000,
+  "settleMs": 150,
+  "cases": [
+    {
+      "id": "a-removal-of-a-watched-file-right-after-the-answer-is-seen",
+      "steps": [
+        { "repeat": 50, "steps": [
+          { "op": "mkdir", "path": "round{i}" },
+          { "op": "write", "path": "round{i}/endpoint.json", "text": "{i}\n" },
+          { "op": "watch", "watch": "w{i}", "paths": ["round{i}/endpoint.json"], "recursive": false },
+          { "op": "remove", "path": "round{i}/endpoint.json" },
+          { "expect": "changed", "watch": "w{i}" },
+          { "op": "unwatch", "watch": "w{i}" }
+        ] }
+      ]
+    },
+    {
+      "id": "a-file-created-in-a-watched-folder-right-after-the-answer-is-seen",
+      "steps": [
+        { "repeat": 50, "steps": [
+          { "op": "mkdir", "path": "round{i}" },
+          { "op": "watch", "watch": "w{i}", "paths": ["round{i}"], "recursive": false },
+          { "op": "write", "path": "round{i}/peer.token.txt", "text": "{i}\n" },
+          { "expect": "changed", "watch": "w{i}" },
+          { "op": "unwatch", "watch": "w{i}" }
+        ] }
+      ]
+    }
+  ]
+}

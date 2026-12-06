@@ -9,3 +9,7 @@ copy and its record.
 other case is not needed. `alacritty-core/tests/file_watch/runner.rs` runs the cases with the rules of the contract;
 `alacritty-core/tests/file_watch_cases.rs` runs the cases of each watch against its backend, and `make
 measure-watch-candidates` runs every case against each candidate backend (`watch-candidates`).
+
+`sidecar-cases.json` holds the cases of this repository in the same format, run by the same runner: the guarantee that a
+change right after the answer of a watch is seen, for a watch without recursion, which the case of core judges only through
+a watch with recursion.

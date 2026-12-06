@@ -1,6 +1,8 @@
 // The watches of the sidecar against the file watch cases (core docs/spec/file-watch.md#cases), copied as
-// tests/fixtures/file-watch/cases.json. tests/fixtures/file-watch/needs.json names the cases that each watch needs and
-// why each other case is not needed; each test runs the cases of one watch against the backend that the watch uses.
+// tests/fixtures/file-watch/cases.json, and against the cases of this repository in
+// tests/fixtures/file-watch/sidecar-cases.json. tests/fixtures/file-watch/needs.json names the cases that each watch needs
+// and why each other case of the copy is not needed; each test runs the cases of one watch against the backend that the
+// watch uses.
 #![cfg(target_os = "macos")]
 
 #[path = "file_watch/runner.rs"]
@@ -26,22 +28,30 @@ fn read_json(name: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// The cases that the watch `watch` of needs.json needs.
-fn needed(watch: &str) -> Vec<String> {
-    read_json("needs.json")["watches"][watch]["cases"]
+/// The cases of `file` that the watch `watch` of needs.json names under `key`.
+fn needed(watch: &str, key: &str) -> Vec<String> {
+    read_json("needs.json")["watches"][watch][key]
         .as_array()
-        .unwrap_or_else(|| panic!("needs.json names no cases of the watch {watch}"))
+        .unwrap_or_else(|| panic!("needs.json names no {key} of the watch {watch}"))
         .iter()
         .map(|case| case.as_str().expect("a case id").to_string())
         .collect()
 }
 
+/// Runs the cases of cases.json and of sidecar-cases.json that the watch needs against `new_backend`.
 fn run(watch: &str, new_backend: runner::NewBackend) {
-    let cases = needed(watch);
-    let only: Vec<&str> = cases.iter().map(String::as_str).collect();
-    let results = runner::run_cases(&fixtures().join("cases.json"), Some(&only), new_backend)
-        .unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(results.len(), cases.len(), "each needed case ran");
+    let mut results = Vec::new();
+    for (file, key) in [
+        ("cases.json", "cases"),
+        ("sidecar-cases.json", "sidecarCases"),
+    ] {
+        let cases = needed(watch, key);
+        let only: Vec<&str> = cases.iter().map(String::as_str).collect();
+        let ran = runner::run_cases(&fixtures().join(file), Some(&only), new_backend)
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(ran.len(), cases.len(), "each needed case of {file} ran");
+        results.extend(ran);
+    }
     runner::assert_passed(&results);
 }
 
@@ -199,6 +209,23 @@ fn the_case_copy_matches_its_record_and_each_case_is_placed() {
         }
     }
     placed.extend(needed_by_some);
+    let sidecar_ids: BTreeSet<String> = runner::case_ids(&fixtures().join("sidecar-cases.json"))
+        .expect("read the cases of the sidecar")
+        .into_iter()
+        .collect();
+    let mut sidecar_needed = BTreeSet::new();
+    for need in needs["watches"].as_object().expect("watches").values() {
+        for case in need["sidecarCases"]
+            .as_array()
+            .expect("sidecarCases of a watch")
+        {
+            sidecar_needed.insert(case.as_str().expect("a case id").to_string());
+        }
+    }
+    assert_eq!(
+        sidecar_needed, sidecar_ids,
+        "each case of sidecar-cases.json is needed by a watch"
+    );
     let placed_set: BTreeSet<String> = placed.iter().cloned().collect();
     assert_eq!(
         placed.len(),
