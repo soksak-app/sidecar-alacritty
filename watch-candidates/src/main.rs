@@ -14,8 +14,8 @@ mod own_file_watch;
 use runner::{Backend, Changed};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Where a watch of one path is placed: a folder is watched itself with its recursion; a file, or a path that does not
 /// exist, is watched through its folder without recursion, and only the events that name the path count. This is how
@@ -28,6 +28,11 @@ fn placement(path: &Path, recursive: bool) -> Result<(PathBuf, bool, Option<Path
         .parent()
         .ok_or_else(|| format!("{} has no folder", path.display()))?;
     Ok((folder.to_path_buf(), false, Some(path.to_path_buf())))
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // default: the maps are only inserted into and taken from, so a panic while one was held leaves a whole map.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 macro_rules! notify_candidate {
@@ -86,14 +91,12 @@ macro_rules! notify_candidate {
                     watcher
                         .watch(&target, mode)
                         .map_err(|error| error.to_string())?;
-                    self.watches.lock().unwrap().insert(name.clone(), watcher);
+                    lock(&self.watches).insert(name.clone(), watcher);
                     Ok(name)
                 }
 
                 fn unwatch(&self, watch: &str) -> Result<(), String> {
-                    self.watches
-                        .lock()
-                        .unwrap()
+                    lock(&self.watches)
                         .remove(watch)
                         .map(drop)
                         .ok_or_else(|| format!("no watch {watch}"))
@@ -104,7 +107,7 @@ macro_rules! notify_candidate {
                 }
 
                 fn close(self: Box<Self>) -> Result<(), String> {
-                    self.watches.lock().unwrap().clear();
+                    lock(&self.watches).clear();
                     Ok(())
                 }
             }
@@ -150,15 +153,12 @@ mod own_candidate {
                 Arc::new(move |_changes: &[own_file_watch::Change]| changed(&named)),
                 Arc::new(move |error: String| eprintln!("{failed_name}: {error}")),
             )?;
-            self.stops.lock().unwrap().insert(name.clone(), stop);
+            lock(&self.stops).insert(name.clone(), stop);
             Ok(name)
         }
 
         fn unwatch(&self, watch: &str) -> Result<(), String> {
-            let stop = self
-                .stops
-                .lock()
-                .unwrap()
+            let stop = lock(&self.stops)
                 .remove(watch)
                 .ok_or_else(|| format!("no watch {watch}"))?;
             stop();
@@ -170,13 +170,7 @@ mod own_candidate {
         }
 
         fn close(self: Box<Self>) -> Result<(), String> {
-            let stops: Vec<_> = self
-                .stops
-                .lock()
-                .unwrap()
-                .drain()
-                .map(|(_, stop)| stop)
-                .collect();
+            let stops: Vec<_> = lock(&self.stops).drain().map(|(_, stop)| stop).collect();
             for stop in stops {
                 stop();
             }
