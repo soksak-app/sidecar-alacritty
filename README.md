@@ -14,3 +14,7 @@ make install-hooks                # once after cloning: check commit messages an
 The service starts with `sok-alacritty --service-dir <dir> --log-dir <dir>`; both options are required. It writes its events to `<log-dir>/alacritty-<boot>.jsonl`, and [events.json](alacritty/events.json) declares them. The release also carries `sok-alacritty-replay`, the replay executable that `sidecar.json` declares: it rebuilds the screens of a session from the stored inputs and prints the screen hash of each frame record.
 
 The checklist is [docs/features.md](docs/features.md).
+
+## Release
+
+A push to `main` and a pull request run the checks of `.github/workflows/ci.yml`, and a push releases nothing. A person starts a release after verifying it locally with `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`; the run runs the same checks, and the release gate of the kit releases the version that `alacritty/package.json` declares only when the remote has no tag of it.

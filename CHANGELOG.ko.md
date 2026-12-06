@@ -1,5 +1,6 @@
 # Changelog
 
+- S260: main push는 검사만 실행한다. 사람이 `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`으로 release를 시작한다.
 - S231: process watch가 kqueue를 `AsyncFd::register_with_interest`로 등록하므로(S233) `make test`의 clippy 실행이 main에서 통과한다.
 - S258: version은 0.0.13이며 release run이 S257를 게시한다.
 - S257: Reconnect가 이전 client의 image 상태와 함께 요청 image도 놓고 surface를 headless로 남긴다. 그래서 application 재시작 뒤 숨은 tab의 background session이 `imageAttached`로 거부되지 않고 surface를 연다(core F1161).

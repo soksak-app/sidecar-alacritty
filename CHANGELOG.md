@@ -1,5 +1,6 @@
 # Changelog
 
+- S260: A push to main runs only the checks; a person starts a release with `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`.
 - S231: The clippy run of `make test` passes on main, because the process watch registers its kqueue with `AsyncFd::register_with_interest` (S233).
 - S258: The version is 0.0.13, so the release run publishes S257.
 - S257: A reconnect releases the requested image of the earlier client with its image state and leaves the surface headless, so the background session of a hidden tab opens the surface after an application restart instead of being refused with `imageAttached` (core F1161).
