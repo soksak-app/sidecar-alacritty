@@ -98,8 +98,10 @@ async function main(options) {
   if (options.steps) {
     writeFileSync(join(folder, "log-policy.json"), JSON.stringify({ schema: 1, classes: { call: "error", frame: "debug", input: "error", io: "error", lifecycle: "error" } }));
   }
-  const service = spawn(options.service, ["--service-dir", join(folder, "service"), "--log-dir", join(folder, "logs")], { stdio: ["ignore", "pipe", "inherit"] });
-  // A stop request ends the service and removes the folder, which the end of main does not reach.
+  // A stop request ends the service and removes the folder, which the end of main does not reach. The handlers are
+  // installed before the service starts, so a request that arrives as soon as the service writes is not met by the
+  // default action of the signal, which would leave the service and the folder behind.
+  let service;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.once(signal, () => {
       service.once("exit", () => {
@@ -109,6 +111,7 @@ async function main(options) {
       service.kill("SIGTERM");
     });
   }
+  service = spawn(options.service, ["--service-dir", join(folder, "service"), "--log-dir", join(folder, "logs")], { stdio: ["ignore", "pipe", "inherit"] });
   try {
     const failed = new Promise((_, reject) => {
       service.once("error", reject);
