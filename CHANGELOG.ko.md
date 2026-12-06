@@ -1,5 +1,6 @@
 # Changelog
 
+- S263: engine과 session port의 시험 대역은 `MockEngine`과 `MockSessionPort`이고, 시험과 기록은 이를 mock이라 부른다.
 - S259-4: node test가 Linux에서 통과한다. release test는 `--no-print-directory`로 make를 실행하고, `scripts/benchmark-frame.mjs`는 서비스를 spawn하기 전에 stop handler를 설치한다.
 - S259-2: CI가 macOS와 Linux runner에서 `make test`를 실행하고, release run이 각 runner에서 release file을 build해 둘을 한 tag 아래 게시하므로 release에 linux-x64 artifact가 있다. Verification: workflow test의 Red(`ci.yml must run on darwin-arm64 and linux-x64 runners`), 그 뒤 Green(workflow test가 통과한다).
 - S259-1: sidecar가 Linux x86_64에서 build되고 test를 통과한다. Frame은 macOS strip frame의 strip store와 composition을 갖추고 각 행을 row surface에 통째로 그리며 Pango와 Cairo로 sealed memfd에 그려지고, descriptor는 image envelope과 함께 `SCM_RIGHTS`로 간다. locale, process, process watch, file watch, clock, stall dump의 Linux module이 그곳에서 macOS module을 대신하고, PTY 출력은 `EIO`에서 끝난다. Scroll read test의 host는 display처럼 선언한 refresh rate의 한 frame 간격으로 tick을 보낸다. Verification: build(168 error)와 잘린 행 strip, frame record, lease, process 시작 test의 Red, 그 뒤 Linux에서 workspace test, diagnostics와 fault-injection test, clippy의 Green.
