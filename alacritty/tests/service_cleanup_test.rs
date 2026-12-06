@@ -459,6 +459,27 @@ fn a_service_ends_when_its_endpoint_is_removed() {
 }
 
 #[test]
+fn a_service_ends_when_its_endpoint_is_renamed_away() {
+    let directory = service_dir();
+    let logs = service_dir_with_policy();
+    let (mut service, socket) = start_with_logs(&directory.0, &logs.0.join("logs"));
+    let socket_dir = socket.parent().expect("socket directory").to_path_buf();
+    std::fs::rename(
+        directory.0.join("endpoint.json"),
+        directory.0.join("endpoint.json.moved"),
+    )
+    .expect("rename the endpoint away");
+    let status = ended_by_itself(&mut service);
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !socket_dir.exists(),
+        "the service left {}",
+        socket_dir.display()
+    );
+    assert_eq!(stop_reason(&logs.0.join("logs")), "endpoint-removed");
+}
+
+#[test]
 fn a_service_ends_when_another_endpoint_replaces_its_own_and_keeps_that_endpoint() {
     let directory = service_dir();
     let logs = service_dir_with_policy();

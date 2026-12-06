@@ -1,8 +1,10 @@
-//! The watch of a file through the kqueue of the kernel (core docs/spec/logging.md#classes-and-policy). The folder of the
-//! file is watched for the creation, replacement and removal of its entry, and the file for the writes in place, so no
-//! timer reads the file. No Rust library is used: notify 8.2 (its kqueue backend) delivers a kernel event only when a later
-//! event wakes its loop and watches each new subfolder of a watched folder recursively, and the kqueue 1.2 crate has no user
-//! event that ends a blocked wait.
+//! The watch of a file through the kqueue of the kernel (core docs/spec/logging.md#classes-and-policy), which watches the
+//! policy file. The folder of the file is watched for the creation, replacement and removal of its entry, and the file
+//! for the writes in place, so no timer reads the file. The file watch cases chose this code
+//! (`alacritty-core/tests/fixtures/file-watch/needs.json`): no candidate library passes the cases that the policy file
+//! needs. With the file watched through its folder, the FsEventWatcher of `notify` 8.2.2 and 9.0.0 fails
+//! `append-to-an-open-file-of-a-watched-file` and `delete-and-create-again-of-a-watched-file`, and their KqueueWatcher
+//! fails those two and `atomic-replace-of-a-watched-file` (`make measure-watch-candidates`).
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;

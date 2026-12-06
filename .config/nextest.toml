@@ -5,3 +5,9 @@
 [profile.default]
 slow-timeout = { period = "10s", terminate-after = 6 }
 status-level = "all"
+
+# The file watch cases wait for the settle time of their case file after each change: the messaging folder test waits after
+# about 300 changes and took 26 seconds alone, so its binary has a limit of two minutes (S250).
+[[profile.default.overrides]]
+filter = 'binary(file_watch_cases)'
+slow-timeout = { period = "30s", terminate-after = 4 }

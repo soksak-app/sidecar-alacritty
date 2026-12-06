@@ -1,0 +1,23 @@
+# The candidate backends of the file watch cases (alacritty-core/tests/fixtures/file-watch), judged by the runner of
+# alacritty-core/tests/file_watch/runner.rs: `make measure-watch-candidates` runs this package once with the default backend of
+# `notify` and once with the feature `kqueue`. A workspace of its own, so the features of `notify` here never reach the
+# sidecar, whose messaging watch uses the default backend.
+[package]
+name = "soksak-sidecar-alacritty-watch-candidates"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+kqueue = ["notify8/macos_kqueue", "notify9/macos_kqueue"]
+
+[dependencies]
+notify8 = { package = "notify", version = "=8.2.2" }
+notify9 = { package = "notify", version = "=9.0.0" }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"

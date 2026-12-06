@@ -1,0 +1,7 @@
+{
+  "cases.json": {
+    "source": "core docs/spec/cases/file-watch/cases.json",
+    "contract": "core docs/spec/file-watch.md#cases",
+    "sha256": "f127c475a9b63efbeadeea10f6654a2c8b2787535b513e42602539ea6918581d"
+  }
+}

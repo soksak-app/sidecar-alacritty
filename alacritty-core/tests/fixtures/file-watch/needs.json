@@ -1,0 +1,44 @@
+{
+  "description": "The cases of cases.json that each watch of the sidecar needs, with the backend that passes them, and the reason why each other case is not needed. alacritty-core/tests/file_watch_cases.rs runs the cases of each watch against its backend; make measure-watch-candidates runs every case against each candidate backend.",
+  "watches": {
+    "policy-file": {
+      "backend": "the kqueue watch of one file of alacritty-core/src/platform/darwin/file_watch.rs",
+      "need": "The policy file is replaced by a rename, written in place by a writer that may keep it open, removed, and written again at its path; each change is read.",
+      "cases": [
+        "append-to-an-open-file-of-a-watched-file",
+        "atomic-replace-of-a-watched-file",
+        "delete-and-create-again-of-a-watched-file"
+      ]
+    },
+    "endpoint": {
+      "backend": "the folder watch of alacritty-core/src/folder_watch.rs (notify FsEventWatcher) of the service folder",
+      "need": "endpoint.json is published by a rename and leaves by a removal, a rename away or the removal of its folder; the service reads it at each change of its folder and ends at the first that shows it left. The removals are judged by alacritty/tests/service_cleanup_test.rs, because each case that removes a watched file goes on to write it again, which the service never waits for.",
+      "cases": [
+        "atomic-replace-of-a-watched-file"
+      ]
+    },
+    "messaging-folder": {
+      "backend": "the folder watch of alacritty-core/src/folder_watch.rs (notify FsEventWatcher)",
+      "need": "Messages are files directly in the folder, created, replaced by a rename, removed, and created again under one name, many of them at once.",
+      "cases": [
+        "write-to-a-file-of-a-folder-that-is-watched-alone",
+        "delete-and-create-again-in-a-watched-folder",
+        "a-file-created-and-removed-at-once-many-times"
+      ]
+    }
+  },
+  "notNeeded": {
+    "append-to-an-open-file-in-a-subfolder": "A watch with recursion; no watch of the sidecar recurses.",
+    "rename-into-and-out-of-a-watched-folder": "A watch with recursion that judges the writes in a subfolder; no watch of the sidecar recurses.",
+    "delete-and-create-again-of-a-recursive-folder": "A watch with recursion; no watch of the sidecar recurses.",
+    "missing-file-appears-several-levels-deep": "Each watched file of the sidecar has a folder that exists when the watch starts: the parent of the log folder, the service folder, a registered folder.",
+    "missing-folder-appears-several-levels-deep": "A watch with recursion of a missing folder; no watch of the sidecar recurses or watches a missing folder.",
+    "two-watches-of-the-same-paths-then-one-unwatch": "Each watch of the sidecar has a watcher of its own and no two watches of one path exist: a folder is registered by one surface at a time.",
+    "two-watches-that-share-a-path-then-one-unwatch": "A watch with recursion that shares a path with another watch; the watches of the sidecar have a watcher of their own each.",
+    "the-held-paths-are-one-system-watch-per-path": "A read of the held paths, which no part of the sidecar makes.",
+    "a-write-right-after-the-answer-is-seen": "A watch with recursion and a write in its subfolder. The first change of each needed case follows its watch at once, which judges a change right after the answer for the watches of the sidecar.",
+    "a-new-watch-keeps-the-events-of-a-watch-that-exists": "A second watch added to the watcher of a first one; each watch of the sidecar has a watcher of its own, so a new watch changes no existing watcher.",
+    "a-recursive-watch-of-a-large-tree": "A watch with recursion of 4000 files; no watch of the sidecar recurses.",
+    "a-relative-path-is-refused": "Each path that the sidecar watches is absolute by construction: the policy file and the service folder come from absolute folders, and messages.register refuses a folder that is not an absolute path."
+  }
+}

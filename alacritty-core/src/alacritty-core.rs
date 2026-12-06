@@ -5,6 +5,7 @@ pub mod directory_uri;
 pub mod encoding;
 pub mod engine_trace;
 pub mod events;
+pub mod folder_watch;
 pub mod guard;
 pub mod handoff;
 pub mod inline_image;

@@ -1,7 +1,7 @@
 //! Persistent protocol-1 transport for the in-process terminal service.
 
 use crate::events::{Events, Level};
-use crate::platform::darwin::file_watch::{Change, Changed, Failed, watch_file};
+use crate::folder_watch::watch_folder;
 use crate::protocol::{LocalSessionPort, PersistentOwner, PersistentRegistry, serve_with_registry};
 use nix::errno::Errno;
 use serde::{Deserialize, Serialize};
@@ -162,17 +162,6 @@ fn endpoint_left(service_dir: &Path, token: &str) -> Result<Option<&'static str>
             Ok(endpoint) if endpoint.token == token => Ok(None),
             Ok(_) | Err(_) => Ok(Some("endpoint-replaced")),
         },
-    }
-}
-
-/// Stops the watch of the endpoint when the service returns.
-struct EndpointWatch(Option<Box<dyn FnOnce() + Send>>);
-
-impl Drop for EndpointWatch {
-    fn drop(&mut self) {
-        if let Some(stop) = self.0.take() {
-            stop();
-        }
     }
 }
 
@@ -342,32 +331,25 @@ pub async fn serve_persistent(
         signal(SignalKind::interrupt()).map_err(|e| format!("interrupt signal: {e}"))?;
     write_endpoint(service_dir, &endpoint)?;
     // The watch is started before the ready line, so a check that removes the folder after the
-    // ready line is seen by it. The kernel reports each change of the folder and of the endpoint,
-    // and the state is read only on a change.
+    // ready line is seen by it. The service folder is watched without recursion (folder_watch.rs),
+    // and the state is read only on a change of it. Dropping the watcher when the service returns
+    // ends the watch.
     let (ended_sender, mut ended) = tokio::sync::mpsc::unbounded_channel::<&'static str>();
     let watched_dir = service_dir.to_path_buf();
     let watched_token = endpoint.token.clone();
     let watch_log = log.clone();
-    let changed: Changed = Arc::new(move |_changes: &[Change]| {
-        match endpoint_left(&watched_dir, &watched_token) {
+    let _endpoint_watch = watch_folder(service_dir, move |report| match report {
+        Ok(_) => match endpoint_left(&watched_dir, &watched_token) {
             Ok(Some(reason)) => {
                 // default: the loop takes the first reason and ignores a later one, so a send after the loop ended is dropped by design.
                 let _ = ended_sender.send(reason);
             }
             Ok(None) => {}
             Err(error) => watch_log.record_error("service", format!("endpoint watch: {error}")),
-        }
-    });
-    let failed: Failed = {
-        let log = log.clone();
-        Arc::new(move |error: String| {
-            log.record_error("service", format!("endpoint watch: {error}"))
-        })
-    };
-    let _endpoint_watch = EndpointWatch(Some(
-        watch_file(&service_dir.join("endpoint.json"), changed, failed)
-            .map_err(|e| format!("watch the endpoint: {e}"))?,
-    ));
+        },
+        Err(error) => watch_log.record_error("service", format!("endpoint watch: {error}")),
+    })
+    .map_err(|e| format!("watch the endpoint: {e}"))?;
     let mut ready =
         serde_json::to_vec(&endpoint).map_err(|e| format!("encode ready endpoint: {e}"))?;
     ready.push(b'\n');

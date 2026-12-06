@@ -1,12 +1,11 @@
 //! Messaging between terminals (core docs/spec/messaging.md): the registration of a folder by a surface, the watch of
-//! that folder with the crate `notify`, the file events of its messages, and the reads of the messages.
+//! that folder (`folder_watch.rs`, the crate `notify`), the file events of its messages, and the reads of the messages.
 //!
 //! A message is a file `<from>.<token>.txt` directly in the folder. [`name_rule`] decides each name; [`Registration`]
 //! turns the events of the watch into file events numbered from 1, and answers the reads from the folder when the reply
 //! is built. The module depends on no engine and no wire: the surface task of the protocol owns one registration and
 //! sends what it returns.
 
-use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
@@ -230,14 +229,9 @@ impl Registration {
         })?;
         claims.claim(folder, surface)?;
         let (events_tx, events_rx) = mpsc::unbounded_channel();
-        let watcher = notify::recommended_watcher(move |event| {
+        let watcher = crate::folder_watch::watch_folder(folder, move |event| {
             // silent: the receiver ends with its registration, after which no event has a reader.
             let _ = events_tx.send(event);
-        })
-        .and_then(|mut watcher| {
-            watcher
-                .watch(folder, RecursiveMode::NonRecursive)
-                .map(|()| watcher)
         });
         let watcher = match watcher {
             Ok(watcher) => watcher,

@@ -1,0 +1,19 @@
+//! The watch of a folder without recursion through the crate `notify` (FSEvents on macOS). The messaging folder of a
+//! registration (`messaging.rs`) and the service folder that holds `endpoint.json` (`platform/darwin/service.rs`) are
+//! watched here, each by a watcher of its own. The file watch cases (`alacritty-core/tests/file_watch_cases.rs`) judge
+//! this watch for the cases that each of them needs; the policy file needs cases that this watch fails, and is watched by
+//! `platform/darwin/file_watch.rs`.
+
+use notify::{RecursiveMode, Watcher};
+use std::path::Path;
+
+/// Watches `folder` without recursion through a watcher of its own and gives each report to `report`, on the thread of
+/// the watcher. The watch holds the folder when this returns; dropping the watcher ends the watch.
+pub fn watch_folder(
+    folder: &Path,
+    report: impl Fn(notify::Result<notify::Event>) + Send + 'static,
+) -> notify::Result<notify::RecommendedWatcher> {
+    let mut watcher = notify::recommended_watcher(report)?;
+    watcher.watch(folder, RecursiveMode::NonRecursive)?;
+    Ok(watcher)
+}

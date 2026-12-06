@@ -1,6 +1,6 @@
 # Test, build, and release of the terminal engine sidecar repository (docs/features.md).
 # The release is the npm pack file of alacritty.
-.PHONY: install test build release check-cargo release-candidate repeat check-push install-hooks benchmark-frame
+.PHONY: install test build release check-cargo release-candidate repeat check-push install-hooks benchmark-frame measure-watch-candidates
 
 # rustup installs cargo in $(CARGO_HOME)/bin, and in ~/.cargo/bin when CARGO_HOME is unset; a GitHub runner sets CARGO_HOME
 # elsewhere (S109). rustup adds that folder to the shell profile, which the shell of make does not read (S108).
@@ -127,6 +127,23 @@ repeat:
 	  if ! $(NEXTEST) -p $(PACKAGE) $(CARGO_FEATURE_ARGS) $(if $(TEST),-E 'test(=$(TEST))') > "$$output" 2>&1; then \
 	    cat "$$output"; echo "FAIL run $$run of $(COUNT) after $$(( $$(date +%s) - started )) s"; exit 1; fi; \
 	  echo "PASS run $$run of $(COUNT) in $$(( $$(date +%s) - started )) s"; run=$$((run + 1)); done
+
+# Runs every file watch case (alacritty-core/tests/fixtures/file-watch/cases.json) against each candidate backend of
+# watch-candidates, a Cargo workspace of its own so that the features of notify there never reach the sidecar: the
+# FsEventWatcher and, on macOS, the KqueueWatcher of notify 8.2.2 and 9.0.0, and the kqueue watch of one file of the
+# sidecar. Each line of build/watch-candidates/results-$(PLATFORM).tsv is a candidate, a case and its result with the
+# reason of a failure (S250).
+WATCH_CANDIDATES = MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(CHECK_LINK) $(CARGO) build --release --locked --manifest-path watch-candidates/Cargo.toml
+WATCH_RUN = watch-candidates/target/release/soksak-sidecar-alacritty-watch-candidates alacritty-core/tests/fixtures/file-watch/cases.json
+measure-watch-candidates: check-cargo
+	mkdir -p build/watch-candidates
+	$(WATCH_CANDIDATES)
+	$(WATCH_RUN) > build/watch-candidates/results-$(PLATFORM).tsv
+ifeq ($(shell uname -s),Darwin)
+	$(WATCH_CANDIDATES) --features kqueue
+	$(WATCH_RUN) >> build/watch-candidates/results-$(PLATFORM).tsv
+endif
+	@cut -f1,3 build/watch-candidates/results-$(PLATFORM).tsv | sort | uniq -c
 
 # Sets this repository to use .githooks, which checks commit messages and records at commit time.
 install-hooks:

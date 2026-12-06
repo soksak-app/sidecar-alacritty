@@ -1,0 +1,286 @@
+{
+  "description": "Contract cases of the file watch library (docs/spec/file-watch.md#cases), run by the Go package and the Rust crate against their real backend with real file operations, and by each backend candidate. Every path of a step is relative to a new folder of the case, which the runner resolves to its real absolute path. `{i}` in a path is the number of the round of the enclosing `repeat`, from 0. An operation step (`op`) changes the files or the watches; an expectation step (`expect`) judges the watches. `changed` passes when an event that names the watch arrives after the operations since the previous expectation began, within `eventBoundMs`, and a read of the case folder at that event sees what those operations made; the runner then takes the events that arrive until none arrives for `settleMs`, so the next change is judged by its own events. `quiet` passes when no event names the watch within `eventBoundMs` after the operations. `same` passes when the answers of the watches are one watch. `held` passes when the paths whose system watch the watcher holds are the paths of the step, each once, `.` naming the folder of the case. `released` passes when the process holds as many descriptors as it held before the first watch of the case, besides the files that the case keeps open. A case that names `descriptorLimit` runs with that soft limit of open descriptors of the process, the limit that an application on macOS starts with, and the runner restores the limit after it.",
+  "eventBoundMs": 2000,
+  "settleMs": 150,
+  "cases": [
+    {
+      "id": "append-to-an-open-file-in-a-subfolder",
+      "steps": [
+        { "op": "mkdir", "path": "logs/session" },
+        { "op": "write", "path": "logs/session/events.log", "text": "start\n" },
+        { "op": "open", "path": "logs/session/events.log", "handle": "log" },
+        { "op": "watch", "watch": "w", "paths": ["logs"], "recursive": true },
+        { "repeat": 5, "steps": [
+          { "op": "append", "handle": "log", "text": "line {i}\n" },
+          { "expect": "changed", "watch": "w" }
+        ] },
+        { "op": "close", "handle": "log" }
+      ]
+    },
+    {
+      "id": "append-to-an-open-file-of-a-watched-file",
+      "steps": [
+        { "op": "write", "path": "events.log", "text": "start\n" },
+        { "op": "open", "path": "events.log", "handle": "log" },
+        { "op": "watch", "watch": "w", "paths": ["events.log"], "recursive": false },
+        { "repeat": 5, "steps": [
+          { "op": "append", "handle": "log", "text": "line {i}\n" },
+          { "expect": "changed", "watch": "w" }
+        ] },
+        { "op": "close", "handle": "log" }
+      ]
+    },
+    {
+      "id": "write-to-a-file-of-a-folder-that-is-watched-alone",
+      "steps": [
+        { "op": "mkdir", "path": "folder" },
+        { "op": "write", "path": "folder/a", "text": "a\n" },
+        { "op": "watch", "watch": "w", "paths": ["folder"], "recursive": false },
+        { "op": "write", "path": "folder/a", "text": "b\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "write", "path": "folder/new", "text": "c\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "remove", "path": "folder/a" },
+        { "expect": "changed", "watch": "w" }
+      ]
+    },
+    {
+      "id": "rename-into-and-out-of-a-watched-folder",
+      "steps": [
+        { "op": "mkdir", "path": "inside" },
+        { "op": "mkdir", "path": "outside/folder" },
+        { "op": "write", "path": "outside/file", "text": "file\n" },
+        { "op": "write", "path": "outside/folder/inner", "text": "inner\n" },
+        { "op": "watch", "watch": "w", "paths": ["inside"], "recursive": true },
+        { "op": "rename", "from": "outside/file", "to": "inside/file" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "rename", "from": "inside/file", "to": "outside/moved" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "rename", "from": "outside/folder", "to": "inside/folder" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "write", "path": "inside/folder/inner", "text": "inner again\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "rename", "from": "inside/folder", "to": "outside/folder" },
+        { "expect": "changed", "watch": "w" }
+      ]
+    },
+    {
+      "id": "atomic-replace-of-a-watched-file",
+      "steps": [
+        { "op": "write", "path": "policy.json", "text": "{}\n" },
+        { "op": "watch", "watch": "w", "paths": ["policy.json"], "recursive": false },
+        { "repeat": 5, "steps": [
+          { "op": "write", "path": "policy.json.new", "text": "{\"round\":{i}}\n" },
+          { "op": "rename", "from": "policy.json.new", "to": "policy.json" },
+          { "expect": "changed", "watch": "w" }
+        ] },
+        { "op": "write", "path": "policy.json", "text": "{\"in place\":true}\n" },
+        { "expect": "changed", "watch": "w" }
+      ]
+    },
+    {
+      "id": "delete-and-create-again-of-a-watched-file",
+      "steps": [
+        { "op": "write", "path": "state", "text": "0\n" },
+        { "op": "watch", "watch": "w", "paths": ["state"], "recursive": false },
+        { "repeat": 10, "steps": [
+          { "op": "remove", "path": "state" },
+          { "expect": "changed", "watch": "w" },
+          { "op": "write", "path": "state", "text": "{i}\n" },
+          { "expect": "changed", "watch": "w" },
+          { "op": "open", "path": "state", "handle": "state" },
+          { "op": "append", "handle": "state", "text": "more\n" },
+          { "expect": "changed", "watch": "w" },
+          { "op": "close", "handle": "state" }
+        ] }
+      ]
+    },
+    {
+      "id": "delete-and-create-again-in-a-watched-folder",
+      "steps": [
+        { "op": "mkdir", "path": "folder" },
+        { "op": "watch", "watch": "w", "paths": ["folder"], "recursive": false },
+        { "repeat": 50, "steps": [
+          { "op": "write", "path": "folder/file", "text": "{i}\n" },
+          { "op": "remove", "path": "folder/file" },
+          { "op": "write", "path": "folder/file", "text": "again {i}\n" },
+          { "expect": "changed", "watch": "w" },
+          { "op": "write", "path": "folder/file", "text": "in place {i}\n" },
+          { "expect": "changed", "watch": "w" },
+          { "op": "remove", "path": "folder/file" },
+          { "expect": "changed", "watch": "w" }
+        ] }
+      ]
+    },
+    {
+      "id": "a-file-created-and-removed-at-once-many-times",
+      "steps": [
+        { "op": "mkdir", "path": "folder" },
+        { "op": "watch", "watch": "w", "paths": ["folder"], "recursive": false },
+        { "repeat": 300, "steps": [
+          { "op": "write", "path": "folder/file", "text": "{i}\n" },
+          { "op": "remove", "path": "folder/file" }
+        ] },
+        { "expect": "changed", "watch": "w" },
+        { "op": "write", "path": "folder/file", "text": "last\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "write", "path": "folder/file", "text": "in place\n" },
+        { "expect": "changed", "watch": "w" }
+      ]
+    },
+    {
+      "id": "delete-and-create-again-of-a-recursive-folder",
+      "steps": [
+        { "op": "mkdir", "path": "tree/a" },
+        { "op": "watch", "watch": "w", "paths": ["tree"], "recursive": true },
+        { "repeat": 5, "steps": [
+          { "op": "remove", "path": "tree" },
+          { "expect": "changed", "watch": "w" },
+          { "op": "mkdir", "path": "tree/b/c" },
+          { "op": "write", "path": "tree/b/c/file", "text": "{i}\n" },
+          { "expect": "changed", "watch": "w" },
+          { "op": "open", "path": "tree/b/c/file", "handle": "file" },
+          { "op": "append", "handle": "file", "text": "more\n" },
+          { "expect": "changed", "watch": "w" },
+          { "op": "close", "handle": "file" }
+        ] }
+      ]
+    },
+    {
+      "id": "missing-file-appears-several-levels-deep",
+      "steps": [
+        { "op": "watch", "watch": "w", "paths": ["a/b/c/file"], "recursive": false },
+        { "op": "mkdir", "path": "a/b/c" },
+        { "op": "write", "path": "a/b/c/file", "text": "here\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "open", "path": "a/b/c/file", "handle": "file" },
+        { "op": "append", "handle": "file", "text": "more\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "close", "handle": "file" }
+      ]
+    },
+    {
+      "id": "missing-folder-appears-several-levels-deep",
+      "steps": [
+        { "op": "watch", "watch": "w", "paths": ["x/y/z"], "recursive": true },
+        { "op": "mkdir", "path": "x/y" },
+        { "op": "mkdir", "path": "x/y/z/sub" },
+        { "op": "write", "path": "x/y/z/sub/file", "text": "here\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "open", "path": "x/y/z/sub/file", "handle": "file" },
+        { "op": "append", "handle": "file", "text": "more\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "close", "handle": "file" }
+      ]
+    },
+    {
+      "id": "two-watches-of-the-same-paths-then-one-unwatch",
+      "steps": [
+        { "op": "mkdir", "path": "folder" },
+        { "op": "watch", "watch": "first", "paths": ["folder"], "recursive": false },
+        { "op": "watch", "watch": "second", "paths": ["folder"], "recursive": false },
+        { "expect": "same", "watches": ["first", "second"] },
+        { "op": "unwatch", "watch": "first" },
+        { "op": "write", "path": "folder/file", "text": "after one unwatch\n" },
+        { "expect": "changed", "watch": "second" },
+        { "op": "unwatch", "watch": "second" },
+        { "op": "write", "path": "folder/file", "text": "after both\n" },
+        { "expect": "quiet", "watch": "second" },
+        { "expect": "released" }
+      ]
+    },
+    {
+      "id": "two-watches-that-share-a-path-then-one-unwatch",
+      "steps": [
+        { "op": "mkdir", "path": "folder/inner" },
+        { "op": "watch", "watch": "tree", "paths": ["folder"], "recursive": true },
+        { "op": "watch", "watch": "inner", "paths": ["folder/inner"], "recursive": false },
+        { "op": "unwatch", "watch": "tree" },
+        { "op": "write", "path": "folder/inner/file", "text": "after the tree unwatch\n" },
+        { "expect": "changed", "watch": "inner" },
+        { "op": "watch", "watch": "tree", "paths": ["folder"], "recursive": true },
+        { "op": "unwatch", "watch": "inner" },
+        { "op": "write", "path": "folder/inner/file", "text": "after the inner unwatch\n" },
+        { "expect": "changed", "watch": "tree" },
+        { "op": "unwatch", "watch": "tree" },
+        { "expect": "released" }
+      ]
+    },
+    {
+      "id": "the-held-paths-are-one-system-watch-per-path",
+      "steps": [
+        { "op": "mkdir", "path": "folder/inner" },
+        { "op": "write", "path": "folder/inner/file", "text": "start\n" },
+        { "expect": "held", "paths": [] },
+        { "op": "watch", "watch": "tree", "paths": ["folder"], "recursive": true },
+        { "expect": "held", "paths": ["folder", "folder/inner"] },
+        { "op": "watch", "watch": "inner", "paths": ["folder/inner"], "recursive": false },
+        { "op": "watch", "watch": "file", "paths": ["folder/inner/file"], "recursive": false },
+        { "expect": "held", "paths": ["folder", "folder/inner"] },
+        { "op": "unwatch", "watch": "tree" },
+        { "expect": "held", "paths": ["folder/inner"] },
+        { "op": "unwatch", "watch": "inner" },
+        { "expect": "held", "paths": ["folder/inner"] },
+        { "op": "unwatch", "watch": "file" },
+        { "expect": "held", "paths": [] },
+        { "op": "watch", "watch": "missing", "paths": ["missing/deep"], "recursive": false },
+        { "expect": "held", "paths": ["."] },
+        { "op": "mkdir", "path": "missing/deep" },
+        { "expect": "changed", "watch": "missing" },
+        { "expect": "held", "paths": ["missing/deep"] },
+        { "op": "unwatch", "watch": "missing" },
+        { "expect": "held", "paths": [] },
+        { "expect": "released" }
+      ]
+    },
+    {
+      "id": "a-write-right-after-the-answer-is-seen",
+      "steps": [
+        { "repeat": 20, "steps": [
+          { "op": "mkdir", "path": "round{i}/sub" },
+          { "op": "watch", "watch": "w{i}", "paths": ["round{i}"], "recursive": true },
+          { "op": "write", "path": "round{i}/sub/file", "text": "{i}\n" },
+          { "expect": "changed", "watch": "w{i}" },
+          { "op": "unwatch", "watch": "w{i}" }
+        ] },
+        { "expect": "released" }
+      ]
+    },
+    {
+      "id": "a-new-watch-keeps-the-events-of-a-watch-that-exists",
+      "steps": [
+        { "op": "mkdir", "path": "logs" },
+        { "op": "write", "path": "logs/events.log", "text": "start\n" },
+        { "op": "open", "path": "logs/events.log", "handle": "log" },
+        { "op": "watch", "watch": "logs", "paths": ["logs"], "recursive": true },
+        { "repeat": 20, "steps": [
+          { "op": "mkdir", "path": "other{i}" },
+          { "op": "append", "handle": "log", "text": "line {i}\n" },
+          { "op": "watch", "watch": "other{i}", "paths": ["other{i}"], "recursive": true },
+          { "expect": "changed", "watch": "logs" }
+        ] },
+        { "op": "close", "handle": "log" }
+      ]
+    },
+    {
+      "id": "a-recursive-watch-of-a-large-tree",
+      "descriptorLimit": 256,
+      "steps": [
+        { "repeat": 40, "steps": [
+          { "op": "files", "path": "tree/folder{i}", "count": 100, "text": "{i}\n" }
+        ] },
+        { "op": "watch", "watch": "w", "paths": ["tree"], "recursive": true },
+        { "op": "write", "path": "tree/folder39/file99", "text": "changed\n" },
+        { "expect": "changed", "watch": "w" },
+        { "op": "unwatch", "watch": "w" },
+        { "expect": "released" }
+      ]
+    },
+    {
+      "id": "a-relative-path-is-refused",
+      "steps": [
+        { "op": "watch", "watch": "w", "paths": ["relative"], "relative": true, "recursive": false, "refused": "is not an absolute path" }
+      ]
+    }
+  ]
+}
