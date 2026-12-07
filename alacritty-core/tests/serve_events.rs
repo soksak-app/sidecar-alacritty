@@ -213,6 +213,25 @@ impl SessionPort for TracePort {
     }
 }
 
+/// The program of the sessions of the tests through a real PTY: `/bin/cat` echoes what it reads. Windows has no
+/// `/bin/cat`, so there the command interpreter of `ComSpec` runs, which writes its banner and the echo of the input.
+fn echo_program() -> String {
+    if cfg!(windows) {
+        std::env::var("ComSpec").expect("Windows sets ComSpec")
+    } else {
+        "/bin/cat".to_string()
+    }
+}
+
+/// `input` with the shell `/bin/cat` replaced by the program of `echo_program`, written as a JSON string.
+fn with_echo_program(input: &[u8]) -> Vec<u8> {
+    let program = serde_json::to_string(&echo_program()).expect("a path is JSON text");
+    String::from_utf8(input.to_vec())
+        .expect("the input is UTF-8")
+        .replace("\"/bin/cat\"", &program)
+        .into_bytes()
+}
+
 /// Serves `input` on a connection with the engine and the port of this file and returns the lines
 /// of the events after the connection ended and the writer put them on disk.
 async fn serve_lines(events: &TestEvents, input: &[u8]) -> Vec<String> {
@@ -772,10 +791,10 @@ async fn the_inputs_and_the_frames_of_a_session_are_replay_records() {
         &events,
         engine_factory,
         factory,
-        br#"{"surface":"s1","root":"/tmp","body":{"operation":"open","shell":"/bin/cat","image":"view"}}
+        &with_echo_program(br#"{"surface":"s1","root":"/tmp","body":{"operation":"open","shell":"/bin/cat","image":"view"}}
 {"surface":"s1","body":{"image":{"configure":{"name":"view","generation":1,"raster":1,"width":800,"height":384,"scale":1.0}}}}
 {"surface":"s1","cids":["b1.42"],"body":{"operation":"input","actions":[{"type":"insert","text":"\ud55ca\n","replacementRange":null,"attributed":false}],"preedit":{"text":"","markedRange":null,"selectedRange":null,"replacementRange":null,"attributed":false}}}
-"#,
+"#),
         "sidecar.alacritty.pty_read",
     )
     .await;
@@ -878,10 +897,10 @@ async fn the_bytes_of_the_program_are_not_stored_when_the_policy_turns_the_class
         &events,
         engine_factory,
         factory,
-        br#"{"surface":"s1","root":"/tmp","body":{"operation":"open","shell":"/bin/cat","image":"view"}}
+        &with_echo_program(br#"{"surface":"s1","root":"/tmp","body":{"operation":"open","shell":"/bin/cat","image":"view"}}
 {"surface":"s1","body":{"image":{"configure":{"name":"view","generation":1,"raster":1,"width":800,"height":384,"scale":1.0}}}}
 {"surface":"s1","body":{"operation":"input","actions":[{"type":"insert","text":"\ud55ca\n","replacementRange":null,"attributed":false}],"preedit":{"text":"","markedRange":null,"selectedRange":null,"replacementRange":null,"attributed":false}}}
-"#,
+"#),
     )
     .await;
     assert!(events.named("sidecar.alacritty.pty_read").is_empty());
@@ -1336,10 +1355,10 @@ async fn the_cids_of_an_input_request_reach_the_pty_write_event() {
         &events,
         engine_factory,
         factory,
-        br#"{"surface":"s1","root":"/tmp","body":{"operation":"open","shell":"/bin/cat","image":"view"}}
+        &with_echo_program(br#"{"surface":"s1","root":"/tmp","body":{"operation":"open","shell":"/bin/cat","image":"view"}}
 {"surface":"s1","body":{"image":{"configure":{"name":"view","generation":1,"raster":1,"width":800,"height":384,"scale":1.0}}}}
 {"surface":"s1","cids":["b1.42"],"body":{"operation":"input","actions":[{"type":"insert","text":"\ud55ca\n","replacementRange":null,"attributed":false}],"preedit":{"text":"","markedRange":null,"selectedRange":null,"replacementRange":null,"attributed":false}}}
-"#,
+"#),
         "sidecar.alacritty.pty_write",
     )
     .await;
@@ -1397,12 +1416,12 @@ async fn the_events_of_a_session_satisfy_the_catalog() {
         &events,
         engine_factory,
         factory,
-        br#"{"surface":"s1","root":"/tmp","body":{"operation":"open","shell":"/bin/cat","image":"view"}}
+        &with_echo_program(br#"{"surface":"s1","root":"/tmp","body":{"operation":"open","shell":"/bin/cat","image":"view"}}
 {"surface":"s1","body":{"image":{"configure":{"name":"view","generation":1,"raster":1,"width":800,"height":384,"scale":1.0}}}}
 {"surface":"s1","cids":["b1.1"],"body":{"operation":"input","actions":[{"type":"insert","text":"\ud55ca\n","replacementRange":null,"attributed":false}],"preedit":{"text":"","markedRange":null,"selectedRange":null,"replacementRange":null,"attributed":false}}}
 {"surface":"s1","body":{"operation":"font","family":"No Such Terminal Font Family","size":13}}
 not json at all
-"#,
+"#),
     )
     .await;
     let lines = events.lines();

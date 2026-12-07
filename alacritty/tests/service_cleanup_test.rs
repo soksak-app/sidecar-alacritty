@@ -498,8 +498,10 @@ fn a_service_ends_when_its_endpoint_is_removed() {
 fn a_service_ends_when_its_endpoint_is_renamed_away() {
     let directory = service_dir();
     let logs = service_dir_with_policy();
-    let (mut service, socket) = start_with_logs(&directory.0, &logs.0.join("logs"));
-    let socket_dir = socket.parent().expect("socket directory").to_path_buf();
+    let (mut service, _) = start_with_logs(&directory.0, &logs.0.join("logs"));
+    // The folder of the socket of Unix; the pipe of Windows has none, and its parent `\\.\pipe\` is no folder of the
+    // service (S266-9).
+    let socket_dir = service.socket_dir.clone();
     std::fs::rename(
         directory.0.join("endpoint.json"),
         directory.0.join("endpoint.json.moved"),
@@ -507,11 +509,13 @@ fn a_service_ends_when_its_endpoint_is_renamed_away() {
     .expect("rename the endpoint away");
     let status = ended_by_itself(&mut service);
     assert!(status.success(), "{status:?}");
-    assert!(
-        !socket_dir.exists(),
-        "the service left {}",
-        socket_dir.display()
-    );
+    if let Some(socket_dir) = &socket_dir {
+        assert!(
+            !socket_dir.exists(),
+            "the service left {}",
+            socket_dir.display()
+        );
+    }
     assert_eq!(stop_reason(&logs.0.join("logs")), "endpoint-removed");
 }
 
