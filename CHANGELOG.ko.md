@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-8: Windows에서 `messages.register`와 `open`이 Windows의 absolute path를 받고, 등록된 folder의 제거나 rename이 그 registration을 닫으며, policy watch는 log folder가 저장하는 line에 깨어나지 않는다.
 - S266-6: 모든 test target이 Windows에서 compile된다. Windows에도 있는 계약의 test는 그 Windows 형태로 그곳에서 돌고, POSIX program이나 호출이 필요한 test는 code에 이유를 적고 Unix에서 돈다.
 - S266-5: CI와 release가 windows-x64 runner에서 돌고, release에 windows-x64 artifact가 있다. make recipe는 POSIX shell이 필요 없어 sh 없는 Windows에서 돌고, 모든 checkout은 LF 줄 끝을 가진다.
 - S266-4: Windows에서 frame은 Linux strip frame의 strip store와 composition을 갖추고 GDI와 Uniscribe로 paging file 기반 section에 그려지며, image envelope의 token이 그 handle을 가리킨다. inline image는 Windows Imaging Component로 decode되고, system fixed-pitch font는 Consolas다.
