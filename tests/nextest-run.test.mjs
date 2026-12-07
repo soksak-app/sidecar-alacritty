@@ -3,11 +3,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatEvent } from "../scripts/nextest-run.mjs";
+import { lines as unixLines, nodeProgram, withPathFirst } from "./platform.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const runner = path.join(root, "scripts", "nextest-run.mjs");
@@ -28,7 +29,7 @@ test("the runner prints the running line of a test before its pass line (S76-1)"
     { cwd: root, encoding: "utf8", timeout: 230000 },
   );
   assert.equal(result.status, 0, `runner exited with ${result.status}: ${result.stderr}`);
-  const lines = result.stdout.split("\n");
+  const lines = unixLines(result.stdout).split("\n");
   const running = lines.findIndex((line) => line === "RUNNING soksak-sidecar-alacritty-core::serve_events request_operation_names_the_kind_of_request");
   const passed = lines.findIndex((line) => /^PASS \[ *[0-9.]+s\] soksak-sidecar-alacritty-core::serve_events request_operation_names_the_kind_of_request$/.test(line));
   assert.notEqual(running, -1, "no running line for the test");
@@ -45,14 +46,12 @@ for (const [line, status] of [
   test(`the runner ends with status ${status} when Cargo prints ${JSON.stringify(line)} (S107)`, { timeout: 15000 }, (t) => {
     const folder = mkdtempSync(path.join(tmpdir(), "nextest-run-link-"));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
-    const cargo = path.join(folder, "cargo");
-    writeFileSync(cargo, `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(line)} >&2\nexit 0\n`);
-    chmodSync(cargo, 0o755);
+    const cargo = nodeProgram(folder, "cargo", `await write(process.stderr, ${JSON.stringify(`${line}\n`)});\nprocess.exit(0);`);
     const result = spawnSync(process.execPath, [runner, "--workspace"], {
       cwd: root,
       encoding: "utf8",
       timeout: 10000,
-      env: { ...process.env, PATH: `${folder}:${process.env.PATH}` },
+      env: withPathFirst({ ...process.env, ...cargo.env }, [folder]),
     });
     assert.equal(result.status, status, `${result.stdout}\n${result.stderr}`);
     assert.ok(result.stderr.includes(line), result.stderr);

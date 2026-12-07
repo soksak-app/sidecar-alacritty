@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-5: CI와 release가 windows-x64 runner에서 돌고, release에 windows-x64 artifact가 있다. make recipe는 POSIX shell이 필요 없어 sh 없는 Windows에서 돌고, 모든 checkout은 LF 줄 끝을 가진다.
 - S266-4: Windows에서 frame은 Linux strip frame의 strip store와 composition을 갖추고 GDI와 Uniscribe로 paging file 기반 section에 그려지며, image envelope의 token이 그 handle을 가리킨다. inline image는 Windows Imaging Component로 decode되고, system fixed-pitch font는 Consolas다.
 - S266-3: Windows에서 persistent service는 그 user만 열 수 있고 원격 client를 거부하는 named pipe `\\.\pipe\soksak-service-<executable-name>-<pid>`에서 listen하고, console control event가 그것을 끝낸다.
 - S266-2: Windows에서 private file과 서비스 lock, file watch, locale, process 시작, process watch, stall dump, PTY session이 동작한다. session은 close가 끝내는 job object와 함께 pseudoconsole에서 돌고, program의 마지막 출력은 그 끝 뒤에 읽힌다.

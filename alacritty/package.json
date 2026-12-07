@@ -13,6 +13,8 @@
     "sidecar.json",
     "events.json",
     "build/sok-alacritty",
-    "build/sok-alacritty-replay"
+    "build/sok-alacritty.exe",
+    "build/sok-alacritty-replay",
+    "build/sok-alacritty-replay.exe"
   ]
 }

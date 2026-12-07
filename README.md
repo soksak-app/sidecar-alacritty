@@ -18,3 +18,5 @@ The checklist is [docs/features.md](docs/features.md).
 ## Release
 
 A push to `main` and a pull request run the checks of `.github/workflows/ci.yml`, and a push releases nothing. A person starts a release after verifying it locally with `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`; the run runs the same checks, and the release gate of the kit releases the version that `alacritty/package.json` declares only when the remote has no tag of it.
+
+The checks and the release build run on a runner of each release platform: `macos-15` for darwin-arm64, `ubuntu-24.04` for linux-x64 and `windows-latest` for windows-x64. The recipes of the Makefile need no POSIX shell: on Windows GNU Make runs them with cmd.exe when no sh is on PATH, and the tools run through node and pnpm. `.gitattributes` checks every text file out with LF line ends. The release file holds each executable also as `<path>.exe`, the file of Windows, because `sidecar.json` names the executables without that extension (core `docs/spec/sidecars.md#executable-file`).

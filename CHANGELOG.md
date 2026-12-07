@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-5: CI and the release run on a windows-x64 runner, and the release has a windows-x64 artifact. The make recipes need no POSIX shell, so they run on a Windows without sh, and every checkout holds LF line ends.
 - S266-4: On Windows frames are drawn with GDI and Uniscribe into a section backed by the paging file, whose handle the token of the image envelope names, with the strip store and the composition of the Linux strip frame; inline images decode with the Windows Imaging Component, and Consolas is the system fixed-pitch font.
 - S266-3: On Windows the persistent service listens on the named pipe `\\.\pipe\soksak-service-<executable-name>-<pid>`, which only its user may open and which refuses remote clients, and the console control events end it.
 - S266-2: On Windows the private files and the service lock, the file watch, the locale, the start of a process, the process watch, the stall dump and the PTY sessions work: a session runs in a pseudoconsole with a job object that its close ends, and the last output of a program is read after its end.

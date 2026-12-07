@@ -2,24 +2,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { HOME_VARIABLE, lines, makeFolders, makeProgram, nodeProgram, root, systemEnvironment, windows } from "./platform.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Cargo names an executable <name>.exe for a Windows target, and make build copies it under the same name (S266-5).
+const EXE = windows ? "\\.exe" : "";
+// The cargo of a recipe line: make for Windows names cargo by its path, which ends with .exe (S266-5).
+const CARGO = String.raw`\bcargo(?:\.exe)?`;
 
 // Prints the recipe of a target without running it; the recipe lines name every command the target runs.
 // MAKEFLAGS and RANGE may come from an outer make, so they are removed.
-// A make run inside another make prints its directory, so the recipe is printed without it.
+// A make run inside another make prints its directory, so the recipe is printed without it. make for Windows ends its lines
+// with \r\n, which the recipe reads as \n.
 function recipe(target, variables = []) {
   const env = { ...process.env };
   delete env.MAKEFLAGS;
   delete env.RANGE;
   delete env.CARGO_TARGET_DIR;
-  const result = spawnSync("make", ["-n", "--no-print-directory", ...variables, target], { cwd: root, encoding: "utf8", timeout: 30000, env });
+  const result = spawnSync(makeProgram(), ["-n", "--no-print-directory", ...variables, target], { cwd: root, encoding: "utf8", timeout: 30000, env });
   assert.equal(result.status, 0, `make -n ${target} failed: ${result.stderr}`);
-  return result.stdout;
+  return lines(result.stdout);
 }
 
 // A published commit is kept, so CI checks the message and the checklist history of each commit since the previous release tag
@@ -36,9 +40,35 @@ test("make check-range without RANGE names its usage and fails (S262)", { timeou
   const env = { ...process.env };
   delete env.MAKEFLAGS;
   delete env.RANGE;
-  const result = spawnSync("make", ["-s", "--no-print-directory", "check-range"], { cwd: root, encoding: "utf8", timeout: 25000, env });
+  const result = spawnSync(makeProgram(), ["-s", "--no-print-directory", "check-range"], { cwd: root, encoding: "utf8", timeout: 25000, env });
   assert.equal(result.status, 2, result.stderr);
-  assert.match(result.stderr, /^make check-range RANGE=<revision range>\n/);
+  assert.match(lines(result.stderr), /^make check-range RANGE=<revision range>\n/);
+});
+
+// The most ordinary Windows has no sh, and GNU Make for Windows then runs a recipe with cmd.exe or as a program, so a recipe
+// that runs on Windows uses no syntax of a POSIX shell: no list or pipe operator, no command substitution, no single quotes and
+// no POSIX tool; the text of a double-quoted argument is left out (S266-5).
+test("the recipes that run on Windows use no syntax of a POSIX shell (S266-5)", { timeout: 60000 }, () => {
+  const targets = [
+    ["install", []],
+    ["build", []],
+    ["release", ["OUT=releases"]],
+    ["test", []],
+    ["repeat", ["PACKAGE=soksak-sidecar-alacritty-core", "COUNT=2", "TEST=encoding_a_screen_line_does_not_copy_each_cell"]],
+    ["check-range", ["RANGE=v0.0.1..HEAD"]],
+    ["benchmark-frame", []],
+  ];
+  for (const [target, variables] of targets) {
+    // The check of the native process identity package is a recipe of macOS alone.
+    for (const line of recipe(target, variables).split("\n").filter((text) => text && !text.includes("native-process-identity-darwin"))) {
+      // A command of macOS and Linux takes the variables of Cargo in front of it; cmd.exe reads no such assignment, and on
+      // Windows the line has none.
+      const command = windows ? line : line.replace(/^(?:\s*[A-Z_]+=(?:"[^"]*"|\S*))+\s+/, "");
+      const bare = command.replace(/"[^"]*"/g, '""');
+      assert.doesNotMatch(bare, /\|\||&&|[|;`']|\$\(|\$\{|^\s*(?:test|cp|mv|mkdir|rm|case|if|for|while)\b/, `make ${target} runs ${JSON.stringify(line)}`);
+      if (windows) assert.doesNotMatch(bare, /^\s*[A-Z_]+=/, `make ${target} assigns a variable before ${JSON.stringify(line)}`);
+    }
+  }
 });
 
 test("no git hook runs at a push (S262)", { timeout: 30000 }, () => {
@@ -48,9 +78,9 @@ test("no git hook runs at a push (S262)", { timeout: 30000 }, () => {
 test("make build and release pass an explicit diagnostics feature to Cargo (S78)", { timeout: 30000 }, () => {
   const build = recipe("build", ["FEATURES=diagnostics"]);
   const release = recipe("release", ["FEATURES=diagnostics", "OUT=/tmp/vt-s78-dry-run"]);
-  assert.match(build, /cargo build\s+--features diagnostics\s+-p soksak-sidecar-alacritty/);
-  assert.match(release, /cargo build\s+--features diagnostics\s+-p soksak-sidecar-alacritty/);
-  assert.match(release, /npm pack --silent --pack-destination \/tmp\/vt-s78-dry-run \.\/alacritty/);
+  assert.match(build, new RegExp(`${CARGO} build\\s+--features diagnostics\\s+-p soksak-sidecar-alacritty`));
+  assert.match(release, new RegExp(`${CARGO} build\\s+--features diagnostics\\s+-p soksak-sidecar-alacritty`));
+  assert.match(release, /^node scripts\/pack\.mjs "\/tmp\/vt-s78-dry-run" "(?:darwin|linux|windows)-(?:arm64|x64)" \.\/alacritty$/m);
 });
 
 // Each Rust test reports its own result, elapsed time and time limit through cargo-nextest with the declared config (S76).
@@ -71,14 +101,16 @@ test("make test runs no doc test, so every Rust test has a nextest time and limi
 });
 
 // The installation stage is make install (core docs/spec/plugins.md#repositories); the build and the tests consume what it installed.
-// Cargo writes the executables where CARGO_TARGET_DIR names, so the copy reads the same folder (S101).
+// Cargo writes the executables where CARGO_TARGET_DIR names, so the copy reads the same folder (S101). scripts/copy-file.mjs
+// copies them and makes the folder of the copy, without the cp and mkdir of a POSIX shell (S266-5).
 test("make build copies the executables from the target directory of Cargo (S101)", { timeout: 30000 }, () => {
+  const copy = (from, to) => new RegExp(`^node scripts/copy-file\\.mjs ${from}${EXE} ${to}${EXE}$`, "m");
   const named = recipe("build", ["CARGO_TARGET_DIR=/tmp/sidecar-alacritty-S101-dry-run"]);
-  assert.match(named, /^cp \/tmp\/sidecar-alacritty-S101-dry-run\/debug\/sok-alacritty alacritty\/build\/sok-alacritty$/m);
-  assert.match(named, /^cp \/tmp\/sidecar-alacritty-S101-dry-run\/debug\/sok-alacritty-replay alacritty\/build\/sok-alacritty-replay$/m);
+  assert.match(named, copy("/tmp/sidecar-alacritty-S101-dry-run/debug/sok-alacritty", "alacritty/build/sok-alacritty"));
+  assert.match(named, copy("/tmp/sidecar-alacritty-S101-dry-run/debug/sok-alacritty-replay", "alacritty/build/sok-alacritty-replay"));
   const unnamed = recipe("build");
-  assert.match(unnamed, /^cp target\/debug\/sok-alacritty alacritty\/build\/sok-alacritty$/m);
-  assert.match(unnamed, /^cp target\/debug\/sok-alacritty-replay alacritty\/build\/sok-alacritty-replay$/m);
+  assert.match(unnamed, copy("target/debug/sok-alacritty", "alacritty/build/sok-alacritty"));
+  assert.match(unnamed, copy("target/debug/sok-alacritty-replay", "alacritty/build/sok-alacritty-replay"));
 });
 
 test("make install installs the locked dependencies, and no other target installs (F275-vt-sidecar)", { timeout: 30000 }, () => {
@@ -101,7 +133,8 @@ test("make benchmark-frame runs the benchmark with the declared service, answer 
 
 // cc compiles the Objective-C frame of the core for MACOSX_DEPLOYMENT_TARGET and rustc links for it. Without it cc compiles
 // for the version of the SDK and rustc links for its own default, so every command that runs Cargo, and the tests that
-// start Cargo, give it MACOS_MINIMUM, the one value of the Makefile (S107).
+// start Cargo, give it MACOS_MINIMUM, the one value of the Makefile (S107). cmd.exe reads no assignment in front of a command,
+// and Cargo of Windows reads no MACOSX_DEPLOYMENT_TARGET, so on Windows the commands carry none (S266-5).
 test("each command of build, test and repeat that runs Cargo gives it MACOS_MINIMUM (S107)", { timeout: 30000 }, () => {
   const definitions = readFileSync(path.join(root, "Makefile"), "utf8").split("\n").filter((line) => /^MACOS_MINIMUM\s*=/.test(line));
   assert.equal(definitions.length, 1, "the Makefile must define MACOS_MINIMUM once");
@@ -109,10 +142,14 @@ test("each command of build, test and repeat that runs Cargo gives it MACOS_MINI
   assert.match(minimum, /^\d+\.\d+$/, `MACOS_MINIMUM is ${JSON.stringify(minimum)}`);
   const target = new RegExp(`(?:^|\\s)MACOSX_DEPLOYMENT_TARGET=${minimum.replace(".", "\\.")}\\s`);
   const recipes = [recipe("build"), recipe("test"), recipe("repeat", ["PACKAGE=soksak-sidecar-alacritty-core", "COUNT=1"])];
-  const commands = recipes.flatMap((lines) => lines.split("\n")).filter((line) => /\bcargo (?:build|clippy|test)\b|nextest-run\.mjs|node --test tests\//.test(line));
+  const commands = recipes.flatMap((text) => text.split("\n")).filter((line) => new RegExp(`${CARGO} (?:build|clippy|test)\\b|nextest-run\\.mjs|node --test tests/`).test(line));
   assert.ok(commands.some((line) => line.includes("node --test tests/")), "make test runs no node test");
   for (const command of commands) {
-    assert.match(command, target, `the command gives Cargo no MACOSX_DEPLOYMENT_TARGET=${minimum}: ${command}`);
+    if (windows) {
+      assert.doesNotMatch(command, /MACOSX_DEPLOYMENT_TARGET=/, `the command assigns a variable in front of it on Windows: ${command}`);
+    } else {
+      assert.match(command, target, `the command gives Cargo no MACOSX_DEPLOYMENT_TARGET=${minimum}: ${command}`);
+    }
   }
 });
 
@@ -135,12 +172,12 @@ test("every member of the workspace prints linker_info (S107)", { timeout: 30000
 // rustup installs cargo in $CARGO_HOME/bin, which is ~/.cargo/bin when CARGO_HOME is unset (S109), and adds that folder to
 // PATH in the shell profile, which the shell of make does not read. GNU Make 3.81 runs a recipe line without shell
 // characters itself and looks its program up in its own PATH, not in the PATH that the Makefile exports, so the Makefile
-// resolves cargo once into CARGO and every recipe runs $(CARGO) (S108).
+// resolves cargo once into CARGO with scripts/find-cargo.mjs and every recipe runs $(CARGO) (S108, S266-5).
 const cargoHome = process.env.CARGO_HOME || path.join(homedir(), ".cargo");
 
 // Runs the line `$(CARGO) --version`, which holds no shell character, as a probe target after the Makefile.
 function cargoVersion(env) {
-  return spawnSync("/usr/bin/make", ["-s", "--no-print-directory", "-f", "Makefile", "-f", "-", "run-cargo"], {
+  return spawnSync(makeProgram(), ["-s", "--no-print-directory", "-f", "Makefile", "-f", "-", "run-cargo"], {
     cwd: root,
     input: "run-cargo:\n\t$(CARGO) --version\n",
     encoding: "utf8",
@@ -152,7 +189,7 @@ function cargoVersion(env) {
 test("a recipe line that make runs without a shell runs the cargo of CARGO_HOME without it on PATH (S109)", { timeout: 30000 }, () => {
   const bin = path.join(cargoHome, "bin");
   const PATH = process.env.PATH.split(path.delimiter).filter((folder) => path.resolve(folder) !== path.resolve(bin)).join(path.delimiter);
-  const env = { HOME: homedir(), PATH };
+  const env = { ...systemEnvironment(), [HOME_VARIABLE]: homedir(), PATH };
   for (const name of ["CARGO_HOME", "RUSTUP_HOME"]) if (process.env[name]) env[name] = process.env[name];
   const result = cargoVersion(env);
   assert.equal(result.status, 0, `make runs no cargo: ${result.stdout}${result.stderr}`);
@@ -163,12 +200,17 @@ test("make runs the cargo in the bin folder of the CARGO_HOME that the environme
   const folder = mkdtempSync(path.join(tmpdir(), "cargo-home-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   mkdirSync(path.join(folder, "cargo-home", "bin"), { recursive: true });
-  const cargo = path.join(folder, "cargo-home", "bin", "cargo");
-  writeFileSync(cargo, "#!/bin/sh\necho \"cargo 0.0.0 of CARGO_HOME\"\n");
-  chmodSync(cargo, 0o755);
-  const result = cargoVersion({ HOME: folder, CARGO_HOME: path.join(folder, "cargo-home"), PATH: "/usr/bin:/bin" });
+  // On Windows the program is a copy of node, which answers --version with its own version.
+  const printed = windows ? process.version : "cargo 0.0.0 of CARGO_HOME";
+  nodeProgram(path.join(folder, "cargo-home", "bin"), "cargo", `await write(process.stdout, ${JSON.stringify(`${printed}\n`)});\nprocess.exit(0);`);
+  const result = cargoVersion({
+    ...systemEnvironment(),
+    [HOME_VARIABLE]: folder,
+    CARGO_HOME: path.join(folder, "cargo-home"),
+    PATH: makeFolders().join(path.delimiter),
+  });
   assert.equal(result.status, 0, `make runs no cargo: ${result.stdout}${result.stderr}`);
-  assert.equal(result.stdout, "cargo 0.0.0 of CARGO_HOME\n");
+  assert.equal(lines(result.stdout), `${printed}\n`);
 });
 
 test("every recipe line runs cargo through $(CARGO) (S108)", { timeout: 5000 }, () => {
@@ -181,38 +223,41 @@ test("every recipe line runs cargo through $(CARGO) (S108)", { timeout: 5000 }, 
 // A target that runs cargo stops with a message when no cargo was found, and the targets that run no cargo do not need one.
 test("build, test and repeat check that cargo was found, and the check names the folder of rustup (S108)", { timeout: 30000 }, () => {
   for (const [target, variables] of [["build", []], ["test", []], ["repeat", ["PACKAGE=soksak-sidecar-alacritty-core", "COUNT=1"]]]) {
-    assert.match(recipe(target, variables), /^test -n ".*cargo" \|\|/m, `make ${target} does not check that cargo was found`);
+    assert.match(recipe(target, variables), /^node -e "[^"]*cargo is on neither PATH nor[^"]*" ".*cargo(?:\.exe)?" "[^"]*"$/m,
+      `make ${target} does not check that cargo was found`);
   }
-  const result = spawnSync("/usr/bin/make", ["-s", "--no-print-directory", "check-cargo"], {
+  const home = windows ? "C:/nonexistent" : "/nonexistent";
+  const result = spawnSync(makeProgram(), ["-s", "--no-print-directory", "check-cargo"], {
     cwd: root,
     encoding: "utf8",
     timeout: 25000,
-    env: { HOME: "/nonexistent", PATH: "/usr/bin:/bin" },
+    env: { ...systemEnvironment(), [HOME_VARIABLE]: home, PATH: makeFolders().join(path.delimiter) },
   });
   assert.notEqual(result.status, 0, result.stderr);
-  assert.match(result.stderr, /cargo is on neither PATH nor \/nonexistent\/\.cargo\/bin/);
+  assert.match(result.stderr, new RegExp(`cargo is on neither PATH nor ${home}/\\.cargo/bin`));
 });
 
 // Each command that links runs under the link check: Cargo through scripts/check-link.mjs, and cargo-nextest through
 // scripts/nextest-run.mjs, which reads the output of Cargo with the same check (S107).
 test("each Cargo command of build, test and repeat runs under the link check (S107)", { timeout: 30000 }, () => {
   const recipes = [recipe("build"), recipe("test"), recipe("repeat", ["PACKAGE=soksak-sidecar-alacritty-core", "COUNT=1"])];
-  const commands = recipes.flatMap((lines) => lines.split("\n")).filter((line) => /\bcargo (?:build|clippy|test|nextest)\b|nextest-run\.mjs/.test(line));
+  const commands = recipes.flatMap((text) => text.split("\n")).filter((line) => new RegExp(`${CARGO} (?:build|clippy|test|nextest)\\b|nextest-run\\.mjs`).test(line));
   assert.notEqual(commands.length, 0);
   for (const command of commands) {
-    assert.match(command, /\bnode scripts\/check-link\.mjs \S*\bcargo (?:build|clippy|test)\b|\bnode scripts\/nextest-run\.mjs\b/, `the command runs Cargo outside the link check: ${command}`);
+    assert.match(command, new RegExp(`\\bnode scripts/check-link\\.mjs \\S*${CARGO} (?:build|clippy|test)\\b|\\bnode scripts/nextest-run\\.mjs\\b`), `the command runs Cargo outside the link check: ${command}`);
   }
 });
 
 // A test that measures the allocations or the footprint of its process, as the tests of screen_allocations_test.rs and
 // frame_memory_test.rs do, requires that no other test runs in that process. make test runs each test in its own process
 // through cargo-nextest, so make repeat runs the tests through the same runner instead of cargo test, which runs the tests
-// of one binary in threads of one process (S202).
+// of one binary in threads of one process (S202). scripts/repeat.mjs runs that command COUNT times (S266-5).
 test("make repeat runs each test in its own process through the runner of make test (S202)", { timeout: 30000 }, () => {
-  const lines = recipe("repeat", ["PACKAGE=soksak-sidecar-alacritty-core", "COUNT=1", "TEST=encoding_a_screen_line_does_not_copy_each_cell"]).split("\n");
-  assert.ok(!lines.some((line) => /\bcargo test\b/.test(line)), `make repeat runs cargo test:\n${lines.join("\n")}`);
-  const runs = lines.filter((line) => /\bnode scripts\/nextest-run\.mjs --config-file \.config\/nextest\.toml\b/.test(line));
-  assert.equal(runs.length, 1, `make repeat runs no cargo-nextest run:\n${lines.join("\n")}`);
+  const commands = recipe("repeat", ["PACKAGE=soksak-sidecar-alacritty-core", "COUNT=1", "TEST=encoding_a_screen_line_does_not_copy_each_cell"]).split("\n");
+  assert.ok(!commands.some((line) => new RegExp(`${CARGO} test\\b`).test(line)), `make repeat runs cargo test:\n${commands.join("\n")}`);
+  const runs = commands.filter((line) => /\bnode scripts\/nextest-run\.mjs --config-file \.config\/nextest\.toml\b/.test(line));
+  assert.equal(runs.length, 1, `make repeat runs no cargo-nextest run:\n${commands.join("\n")}`);
+  assert.match(runs[0], /\bnode scripts\/repeat\.mjs "1" node scripts\/nextest-run\.mjs /);
   assert.match(runs[0], / -p soksak-sidecar-alacritty-core /);
-  assert.match(runs[0], / -E 'test\(=encoding_a_screen_line_does_not_copy_each_cell\)'/);
+  assert.match(runs[0], / -E "test\(=encoding_a_screen_line_does_not_copy_each_cell\)"/);
 });

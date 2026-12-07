@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +41,9 @@ for (const contractCase of cases) {
     await mkdir(join(crate, "src"));
     await writeFile(join(crate, "src/main.rs"), "fn main() {}\n");
     await writeFile(join(crate, "build.rs"), buildScript);
+    // rustup selects the toolchain of rust-toolchain.toml only inside the repository; the crate of the test lies outside it, so it
+    // holds the same file, and cargo there is the declared version instead of the default toolchain of the machine (S266-5).
+    await copyFile(join(repository, "rust-toolchain.toml"), join(crate, "rust-toolchain.toml"));
     if (contractCase.declaration !== null) {
       await writeFile(join(crate, "sidecar.json"), contractCase.declaration);
     }

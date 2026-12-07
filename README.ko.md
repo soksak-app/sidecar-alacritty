@@ -18,3 +18,5 @@ Checklist는 [docs/features.md](docs/features.md)다.
 ## Release
 
 `main` push와 pull request는 `.github/workflows/ci.yml`의 검사를 실행하고, push는 아무것도 release하지 않는다. 사람이 로컬에서 확인한 뒤 `gh workflow run release.yml -R soksak-app/sidecar-alacritty --ref main`으로 release를 시작한다. 그 run은 같은 검사를 실행하고, kit의 release gate는 원격에 tag가 없을 때만 `alacritty/package.json`이 선언한 version을 release한다.
+
+검사와 release build는 각 release platform의 runner에서 돈다: darwin-arm64는 `macos-15`, linux-x64는 `ubuntu-24.04`, windows-x64는 `windows-latest`. Makefile의 recipe는 POSIX shell이 필요 없다. Windows에서 GNU Make는 PATH에 sh가 없으면 cmd.exe로 recipe를 실행하고, 도구는 node와 pnpm으로 실행된다. `.gitattributes`는 모든 text 파일을 LF 줄 끝으로 checkout한다. `sidecar.json`이 Windows의 확장자 없이 executable을 이름 짓기 때문에(core `docs/spec/sidecars.md#executable-file`) release 파일은 각 executable을 Windows의 파일인 `<path>.exe`로도 담는다.
