@@ -323,10 +323,10 @@ async fn a_served_surface_records_its_frames_with_reasons() {
         // the rows that the draw drew and the time of the screen hash.
         let fields = &frame["fields"];
         // The target of macOS is the global identifier of its IOSurface, which is never 0; the one target of a Linux frame,
-        // its memfd, has the identifier 0.
+        // its memfd, and of a Windows frame, its section, has the identifier 0 (S266-6).
         #[cfg(target_os = "macos")]
         let target_named = fields["target"].as_u64().is_some_and(|target| target > 0);
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         let target_named = fields["target"].as_u64() == Some(0);
         let steps = [
             "layout_us",

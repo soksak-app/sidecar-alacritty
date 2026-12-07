@@ -3,7 +3,7 @@
 // the surface null, and a process of a session answers null after its surface closed and the process was reaped.
 // Each wait ends on the line it awaits; the limit of .config/nextest.toml bounds a hung test.
 // The query test is Unix only: the program of its session is the sh script fixtures/programs/session-program.sh, made
-// executable by its mode, which Windows does not run (S266-6). The bound of a wait runs on every platform.
+// executable by its mode, which Windows does not run (S266-6), and so are its waits.
 #[cfg(unix)]
 #[path = "../src/engine.rs"]
 #[allow(dead_code)]
@@ -14,6 +14,7 @@ mod host_output;
 
 #[cfg(unix)]
 use engine::AlacrittyEngine;
+#[cfg(unix)]
 use serde_json::Value;
 #[cfg(unix)]
 use serde_json::json;
@@ -26,10 +27,10 @@ use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 use std::sync::Arc;
 #[cfg(unix)]
-use tokio::io::AsyncWriteExt;
-use tokio::io::{AsyncBufReadExt, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 
 /// The number of lines a wait reads before it fails. A wait that reads this many lines without its line has failed.
+#[cfg(unix)]
 const LINE_LIMIT: usize = 200;
 
 /// How far the start time of the process table can lie before the true start. macOS holds microseconds. Linux states the
@@ -51,6 +52,7 @@ fn now_ms() -> u64 {
 
 /// Reads the lines of the service until the line that `matches` accepts, and returns it. The lines before it are kept for
 /// the failure text.
+#[cfg(unix)]
 async fn next_matching<R, F>(lines: &mut Lines<BufReader<R>>, what: &str, matches: F) -> Value
 where
     R: tokio::io::AsyncRead + Unpin,
