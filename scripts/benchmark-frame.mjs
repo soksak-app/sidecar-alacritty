@@ -6,6 +6,9 @@
 //   node scripts/benchmark-frame.mjs --service <binary> --answer consumed|leased --workload idle|statusline|fullscreen
 //     [--seconds <n>] [--sample <file>] [--steps]
 //
+// A stop request ends the service, removes the folder of the run and ends the benchmark with status 1: a signal, or for a
+// parent that started it with a message channel (`stdio` "ipc" of node) the message `stop` or the end of the channel.
+//
 // --steps stores the frame records of the service (the class frame at debug, every other class at error) and adds the median of each step of the
 // draws of the measured interval to the line (alacritty/events.json, sidecar.alacritty.frame); the records add the time
 // of the screen hash to the CPU time of the service.
@@ -98,18 +101,34 @@ async function main(options) {
   if (options.steps) {
     writeFileSync(join(folder, "log-policy.json"), JSON.stringify({ schema: 1, classes: { call: "error", frame: "debug", input: "error", io: "error", lifecycle: "error" } }));
   }
-  // A stop request ends the service and removes the folder, which the end of main does not reach. The handlers are
-  // installed before the service starts, so a request that arrives as soon as the service writes is not met by the
-  // default action of the signal, which would leave the service and the folder behind.
+  // A stop request ends the service and removes the folder, which the end of main does not reach. A person stops the
+  // benchmark with the interrupt of the terminal (SIGINT, and on Windows also SIGBREAK) or by closing it (SIGHUP), and on
+  // macOS and Linux a limit sends SIGTERM. Windows ends a process that another process stops at once and runs none of its
+  // handlers, so a parent that started the benchmark with a message channel stops it with the message `stop` or with the
+  // end of that channel, on every platform. The handlers are installed before the service starts, so a request that
+  // arrives as soon as the service writes is not met by the default action of the signal, which would leave the service
+  // and the folder behind.
   let service;
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-    process.once(signal, () => {
-      service.once("exit", () => {
-        rmSync(folder, { recursive: true, force: true });
-        process.exit(1);
-      });
-      service.kill("SIGTERM");
-    });
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    const removed = () => {
+      rmSync(folder, { recursive: true, force: true });
+      process.exit(1);
+    };
+    if (service.exitCode !== null || service.signalCode !== null) return removed();
+    service.once("exit", removed);
+    service.kill("SIGTERM");
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", ...(process.platform === "win32" ? ["SIGBREAK"] : [])]) {
+    process.once(signal, stop);
+  }
+  if (process.send) {
+    process.on("message", (message) => { if (message === "stop") stop(); });
+    process.once("disconnect", stop);
+    // The channel keeps no measurement running: a benchmark that ends on its own ends while the channel is open.
+    process.channel.unref();
   }
   service = spawn(options.service, ["--service-dir", join(folder, "service"), "--log-dir", join(folder, "logs")], { stdio: ["ignore", "pipe", "inherit"] });
   try {
@@ -188,6 +207,8 @@ async function main(options) {
     send({ operation: "close" });
     socket.destroy();
   } finally {
+    // The end of the run ends the service and removes the folder itself; a stop request from now on changes nothing.
+    stopping = true;
     const ended = new Promise((resolve) => service.once("exit", resolve));
     service.kill("SIGTERM");
     await ended;

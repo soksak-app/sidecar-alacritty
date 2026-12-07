@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { windows, nodeProgram } from "./platform.mjs";
 import { STEPS, WORKLOADS, cpuSeconds, parseArguments, stepMedians } from "../scripts/benchmark-frame.mjs";
 
 test("the benchmark reads its arguments and refuses a missing or an unknown value", { timeout: 1000 }, () => {
@@ -54,26 +55,40 @@ test("the idle workload sends no output and the others draw on a clock", { timeo
   assert.match(WORKLOADS.fullscreen, /0\.033/);
 });
 
-// A benchmark that a person or a limit stops ends the service and removes its folder, which a later run does not see.
-test("a stopped benchmark ends its service and removes its folder", { timeout: 20000 }, async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "benchmark-stop-"));
-  try {
-    const service = join(temporary, "service.sh");
-    const pidFile = join(temporary, "service.pid");
-    writeFileSync(service, `#!/bin/sh\necho $$ > ${pidFile}\necho started >&2\nexec sleep 30\n`, { mode: 0o755 });
-    const script = fileURLToPath(new URL("../scripts/benchmark-frame.mjs", import.meta.url));
-    const benchmark = spawn(process.execPath, [script, "--service", service, "--answer", "leased", "--workload", "idle"], {
-      env: { ...process.env, TMPDIR: temporary },
-      stdio: ["ignore", "ignore", "pipe"],
-    });
-    const exited = new Promise((resolve) => benchmark.once("exit", (code, signal) => resolve({ code, signal })));
-    await new Promise((resolve) => benchmark.stderr.once("data", resolve));
-    benchmark.kill("SIGTERM");
-    assert.deepEqual(await exited, { code: 1, signal: null });
-    const pid = Number(readFileSync(pidFile, "utf8"));
-    assert.throws(() => process.kill(pid, 0), /ESRCH/, "the service still runs");
-    assert.deepEqual(readdirSync(temporary).filter((name) => name.startsWith("frame-benchmark-")), []);
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
-});
+// A benchmark that a person or a limit stops ends the service and removes its folder, which a later run does not see. A
+// parent stops it on every platform with the message `stop` of its message channel; on macOS and Linux it stops it also
+// with SIGTERM. Windows has no SIGTERM that a process can handle: node ends the child at once there, as TerminateProcess
+// does, and no handler of the benchmark runs (S266-16).
+const stops = [
+  ["the message stop", (benchmark) => benchmark.send("stop")],
+  ...(windows ? [] : [["SIGTERM", (benchmark) => benchmark.kill("SIGTERM")]]),
+];
+for (const [request, stopBenchmark] of stops) {
+  test(`a benchmark stopped by ${request} ends its service and removes its folder`, { timeout: 20000 }, async () => {
+    const temporary = mkdtempSync(join(tmpdir(), "benchmark-stop-"));
+    try {
+      const pidFile = join(temporary, "service.pid");
+      const service = nodeProgram(temporary, "service", [
+        `process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+        `await write(process.stderr, "started\n");`,
+        "setInterval(() => {}, 1000);",
+        "await new Promise(() => {});",
+        "process.exit(0);",
+      ].join("\n"));
+      const script = fileURLToPath(new URL("../scripts/benchmark-frame.mjs", import.meta.url));
+      const benchmark = spawn(process.execPath, [script, "--service", service.file, "--answer", "leased", "--workload", "idle"], {
+        env: { ...process.env, ...service.env, TMPDIR: temporary, TEMP: temporary, TMP: temporary },
+        stdio: ["ignore", "ignore", "pipe", "ipc"],
+      });
+      const exited = new Promise((resolve) => benchmark.once("exit", (code, signal) => resolve({ code, signal })));
+      await new Promise((resolve) => benchmark.stderr.once("data", resolve));
+      stopBenchmark(benchmark);
+      assert.deepEqual(await exited, { code: 1, signal: null });
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      assert.throws(() => process.kill(pid, 0), /ESRCH/, "the service still runs");
+      assert.deepEqual(readdirSync(temporary).filter((name) => name.startsWith("frame-benchmark-")), []);
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  });
+}
