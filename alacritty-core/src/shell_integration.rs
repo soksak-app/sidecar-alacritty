@@ -71,7 +71,7 @@ fn write_file(path: &Path, content: &str) -> Result<(), String> {
     // silent: a file that cannot be read is written again below, and a failed write is an error.
     let same = fs::read(path).ok().as_deref() == Some(content.as_bytes())
         // silent: a file whose metadata cannot be read is written again.
-        && fs::metadata(path).is_ok_and(|metadata| files::has_access(&metadata, Access::Private));
+        && fs::metadata(path).is_ok_and(|metadata| files::has_access(path, &metadata, Access::Private));
     if same {
         return Ok(());
     }

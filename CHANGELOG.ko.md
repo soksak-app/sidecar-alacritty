@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-2: Windows에서 private file과 서비스 lock, file watch, locale, process 시작, process watch, stall dump, PTY session이 동작한다. session은 close가 끝내는 job object와 함께 pseudoconsole에서 돌고, program의 마지막 출력은 그 끝 뒤에 읽힌다.
 - S266-1: workspace가 Windows에서 build된다. account, file, clock, service transport, PTY의 Unix code는 `alacritty-core/src/platform/unix/`에 있고, Windows는 account와 system module을 가지며, 다른 Windows module은 `not implemented on windows`로 답한다.
 - S263: engine과 session port의 시험 대역은 `MockEngine`과 `MockSessionPort`이고, 시험과 기록은 이를 mock이라 부른다.
 - S259-4: node test가 Linux에서 통과한다. release test는 `--no-print-directory`로 make를 실행하고, `scripts/benchmark-frame.mjs`는 서비스를 spawn하기 전에 stop handler를 설치한다.

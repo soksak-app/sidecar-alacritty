@@ -737,10 +737,12 @@ impl PtyService {
             }
             // A process with unread terminal output exits only after that output drains or the
             // master closes, so the master closes before the wait for the child. The master is
-            // closed after its lock is released, because the close of a pseudoconsole of Windows
-            // waits until the session task stopped reading, and that task takes this lock first.
+            // closed after its lock is released, and `close_master` of Windows closes its
+            // pseudoconsole on a thread of its own, because that close waits until the output is read.
             let master = session.recover(&session.master, "master").take();
-            drop(master);
+            if let Err(error) = crate::platform::pty::close_master(master) {
+                session.log.record_error("pty close", error);
+            }
             // A signal to the process group may not reach the child, so SIGKILL is sent to the
             // child by pid, and this returns after the reaper thread reaps the child. The reaper
             // thread waits without holding the child lock and reaps while holding this lock, so a
@@ -1053,7 +1055,9 @@ async fn session_io(mut io: SessionIo) {
     // closes, and the reads may have stopped, so the master and the descriptors close before the wait
     // for the child. The master closes the terminal, so a job that holds the slave gets a hangup.
     let master = session.recover(&session.master, "master").take();
-    drop(master);
+    if let Err(error) = crate::platform::pty::close_master(master) {
+        session.log.record_error("pty close", error);
+    }
     drop(reader);
     drop(writer);
     if last_output > 0 {
@@ -1284,7 +1288,8 @@ fn record_kill(session: &Session, target: &str, id: i32, signal: &str, result: K
     );
 }
 
-// The sessions of these tests run /bin/sh, /bin/sleep and named pipes of macOS and Linux.
+// The sessions of these tests run /bin/sh, perl, stty, zsh and named pipes of macOS and Linux; S266 lists them as tests that
+// must run on Windows too.
 #[cfg(all(test, unix))]
 #[path = "../tests/pty/lifecycle_test.rs"]
 mod tests;
@@ -1293,8 +1298,7 @@ mod tests;
 #[path = "../tests/pty/registry_poison_test.rs"]
 mod registry_poison_test;
 
-// The session of this test runs /bin/sh.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "../tests/pty/output_poison_test.rs"]
 mod output_poison_test;
 

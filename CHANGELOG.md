@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-2: On Windows the private files and the service lock, the file watch, the locale, the start of a process, the process watch, the stall dump and the PTY sessions work: a session runs in a pseudoconsole with a job object that its close ends, and the last output of a program is read after its end.
 - S266-1: The workspace builds on Windows: the Unix code of accounts, files, the clock, the service transport and the PTY lives under `alacritty-core/src/platform/unix/`, Windows has its account and system modules, and the other Windows modules answer `not implemented on windows`.
 - S263: The test stand-ins of the engine and the session port are `MockEngine` and `MockSessionPort`, and the tests and records call them mocks.
 - S259-4: The node tests pass on Linux: the release test runs make with `--no-print-directory`, and `scripts/benchmark-frame.mjs` installs its stop handlers before it spawns the service.
