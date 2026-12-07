@@ -307,13 +307,14 @@ unsafe extern "C" {
 }
 
 /// The token of the image envelope of a frame and the descriptor that travels with the line of that envelope (core
-/// docs/spec/sidecars.md#image-envelope): macOS names the IOSurface in the token and sends no descriptor, and Linux sends the
-/// sealed memfd of the frame as the descriptor. `surface` names the target that the draw drew into, which a `leased` answer
-/// holds: the identifier of the IOSurface on macOS, and 0 on Linux, whose frame has one target and no lease (core
-/// docs/spec/native-surfaces.md#image-frames-on-linux).
+/// docs/spec/sidecars.md#image-envelope): macOS names the IOSurface in the token and sends no descriptor, Linux sends the
+/// sealed memfd of the frame as the descriptor, and Windows names the handle of the section in the token, which the host
+/// pulls from this process, and sends no descriptor. `surface` names the target that the draw drew into, which a `leased`
+/// answer holds: the identifier of the IOSurface on macOS, and 0 on Linux and Windows, whose frame has one target and no
+/// lease (core docs/spec/native-surfaces.md#image-frames-on-linux and #image-frames-on-windows).
 pub struct ImageToken {
     pub token: serde_json::Value,
-    pub descriptor: Option<std::os::fd::OwnedFd>,
+    pub descriptor: Option<crate::platform::Descriptor>,
     pub surface: u32,
 }
 

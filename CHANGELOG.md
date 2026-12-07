@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-1: The workspace builds on Windows: the Unix code of accounts, files, the clock, the service transport and the PTY lives under `alacritty-core/src/platform/unix/`, Windows has its account and system modules, and the other Windows modules answer `not implemented on windows`.
 - S263: The test stand-ins of the engine and the session port are `MockEngine` and `MockSessionPort`, and the tests and records call them mocks.
 - S259-4: The node tests pass on Linux: the release test runs make with `--no-print-directory`, and `scripts/benchmark-frame.mjs` installs its stop handlers before it spawns the service.
 - S259-2: CI runs `make test` on macOS and Linux runners, and the release run builds the release file on each runner and publishes both under one tag, so the release has a linux-x64 artifact. Verification: Red of the workflow test (`ci.yml must run on darwin-arm64 and linux-x64 runners`), then Green (the workflow tests pass).

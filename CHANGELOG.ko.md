@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-1: workspace가 Windows에서 build된다. account, file, clock, service transport, PTY의 Unix code는 `alacritty-core/src/platform/unix/`에 있고, Windows는 account와 system module을 가지며, 다른 Windows module은 `not implemented on windows`로 답한다.
 - S263: engine과 session port의 시험 대역은 `MockEngine`과 `MockSessionPort`이고, 시험과 기록은 이를 mock이라 부른다.
 - S259-4: node test가 Linux에서 통과한다. release test는 `--no-print-directory`로 make를 실행하고, `scripts/benchmark-frame.mjs`는 서비스를 spawn하기 전에 stop handler를 설치한다.
 - S259-2: CI가 macOS와 Linux runner에서 `make test`를 실행하고, release run이 각 runner에서 release file을 build해 둘을 한 tag 아래 게시하므로 release에 linux-x64 artifact가 있다. Verification: workflow test의 Red(`ci.yml must run on darwin-arm64 and linux-x64 runners`), 그 뒤 Green(workflow test가 통과한다).

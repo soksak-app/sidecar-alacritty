@@ -5,9 +5,8 @@
 //! `log.dropped`. The file is `<log-dir>/alacritty-<boot>.jsonl`; every event has the layer `sidecar` and a name that starts
 //! with `sidecar.alacritty.`.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
@@ -219,21 +218,9 @@ fn now_us() -> u64 {
 }
 
 /// The system-wide monotonic clock in nanoseconds, comparable across the processes of one boot (core
-/// docs/spec/logging.md): `CLOCK_UPTIME_RAW` on macOS, which `mach_absolute_time` also reads, and `CLOCK_MONOTONIC` on
-/// Linux.
+/// docs/spec/logging.md), which the platform reads (`crate::platform::system::monotonic_ns`).
 fn mono_ns() -> u64 {
-    let mut time = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: `time` is a valid timespec that lives through the call.
-    #[cfg(target_os = "macos")]
-    let clock = libc::CLOCK_UPTIME_RAW;
-    #[cfg(target_os = "linux")]
-    let clock = libc::CLOCK_MONOTONIC;
-    let status = unsafe { libc::clock_gettime(clock, &mut time) };
-    assert_eq!(status, 0, "the monotonic clock cannot be read");
-    time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
+    crate::platform::system::monotonic_ns()
 }
 
 /// One event waiting for the writer. `seq` is assigned when the writer serializes it.
@@ -402,13 +389,10 @@ impl EventLog {
         if options.generations == 0 {
             return Err("event writer: generations must be positive".into());
         }
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&options.directory)
+        crate::platform::files::create_private_directories(&options.directory)
             .map_err(|e| format!("{}: {e}", options.directory.display()))?;
         // A folder that existed before keeps its mode; the log folder of the contract is private.
-        std::fs::set_permissions(&options.directory, std::fs::Permissions::from_mode(0o700))
+        crate::platform::files::make_private_directory(&options.directory)
             .map_err(|e| format!("{}: {e}", options.directory.display()))?;
         let path = options
             .directory
@@ -416,13 +400,7 @@ impl EventLog {
         let debug_path = options
             .directory
             .join(format!("{ROLE}-{}.debug.jsonl", options.boot));
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .custom_flags(libc::O_CLOEXEC)
-            .open(&path)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let file = open_log_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (sender, receiver) = sync_channel(options.queue_events + RESERVED_FOR_REQUESTS);
         let queued_events = Arc::new(AtomicUsize::new(0));
         let queued_bytes = Arc::new(AtomicUsize::new(0));
@@ -1235,12 +1213,7 @@ impl Output {
         std::fs::rename(&path, generation(1))
             .map_err(|error| format!("rotation could not move {}: {error}", path.display()))?;
         // The new file is opened before the old one is released, so a failure leaves the writer with a file to write.
-        let next = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .custom_flags(libc::O_CLOEXEC)
-            .open(&path)
+        let next = open_log_file(&path)
             .map_err(|error| format!("rotation could not open {}: {error}", path.display()))?;
         let full = self.files[channel].file.replace(next);
         if let Some(file) = full
@@ -1254,12 +1227,7 @@ impl Output {
 
 /// Opens a file of the writer close-on-exec.
 fn open_log_file(path: &Path) -> std::io::Result<File> {
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .custom_flags(libc::O_CLOEXEC)
-        .open(path)
+    crate::platform::files::open_private_append(path)
 }
 
 fn write_loop(

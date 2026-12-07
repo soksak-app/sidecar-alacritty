@@ -2,10 +2,10 @@
 //! changing the user's files. The scripts are included in the executable and are written to a
 //! temporary directory named by the content hash before a session starts.
 
+use crate::platform::files::{self, Access};
 use portable_pty::CommandBuilder;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 const ZSH_ENV: &str = include_str!("shell-integration/zshenv");
@@ -29,8 +29,8 @@ fn content_hash() -> u64 {
     hash
 }
 
-/// Checks that the directory is a 0700 directory owned by this account. Another owner or a symbolic
-/// link is not used.
+/// Checks that the directory is a private directory owned by this account, of mode 0700 on macOS and Linux. Another owner
+/// or a symbolic link is not used.
 fn check_private_directory(path: &Path) -> Result<(), String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| format!("shell integration directory {}: {error}", path.display()))?;
@@ -40,23 +40,18 @@ fn check_private_directory(path: &Path) -> Result<(), String> {
             path.display()
         ));
     }
-    if metadata.uid() != unsafe { libc::getuid() } {
-        return Err(format!(
-            "shell integration directory {} has another owner",
+    // The platform states why a folder is not private: another owner, or access of other users.
+    match crate::platform::files::private_directory_fault(path, &metadata) {
+        Some(fault) => Err(format!(
+            "shell integration directory {} {fault}",
             path.display()
-        ));
+        )),
+        None => Ok(()),
     }
-    if metadata.permissions().mode() & 0o077 != 0 {
-        return Err(format!(
-            "shell integration directory {} is accessible to other users",
-            path.display()
-        ));
-    }
-    Ok(())
 }
 
 fn private_directory(path: &Path) -> Result<(), String> {
-    match fs::DirBuilder::new().mode(0o700).create(path) {
+    match crate::platform::files::create_private_directory(path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => {
@@ -74,14 +69,15 @@ fn private_directory(path: &Path) -> Result<(), String> {
 /// that write it at the same time each rename their own file.
 fn write_file(path: &Path, content: &str) -> Result<(), String> {
     // silent: a file that cannot be read is written again below, and a failed write is an error.
-    if fs::read(path).ok().as_deref() == Some(content.as_bytes()) {
+    let same = fs::read(path).ok().as_deref() == Some(content.as_bytes())
+        // silent: a file whose metadata cannot be read is written again.
+        && fs::metadata(path).is_ok_and(|metadata| files::has_access(&metadata, Access::Private));
+    if same {
         return Ok(());
     }
     // default: install_in names a file inside the integration directory, so the path has a parent.
     let directory = path.parent().unwrap_or(Path::new("."));
-    let mut file = tempfile::Builder::new()
-        .permissions(fs::Permissions::from_mode(0o600))
-        .tempfile_in(directory)
+    let mut file = files::private_temporary_file_in(directory, Access::Private)
         .map_err(|error| format!("write shell integration file {}: {error}", path.display()))?;
     file.write_all(content.as_bytes())
         .map_err(|error| format!("write shell integration file {}: {error}", path.display()))?;
