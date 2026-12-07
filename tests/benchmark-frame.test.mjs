@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { windows, nodeProgram } from "./platform.mjs";
+import { nodeExecutable, windows } from "./platform.mjs";
 import { STEPS, WORKLOADS, cpuSeconds, parseArguments, stepMedians } from "../scripts/benchmark-frame.mjs";
 
 test("the benchmark reads its arguments and refuses a missing or an unknown value", { timeout: 1000 }, () => {
@@ -68,9 +68,9 @@ for (const [request, stopBenchmark] of stops) {
     const temporary = mkdtempSync(join(tmpdir(), "benchmark-stop-"));
     try {
       const pidFile = join(temporary, "service.pid");
-      const service = nodeProgram(temporary, "service", [
+      const service = nodeExecutable(temporary, "service", [
         `process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
-        `await write(process.stderr, "started\n");`,
+        `await write(process.stderr, "started\\n");`,
         "setInterval(() => {}, 1000);",
         "await new Promise(() => {});",
         "process.exit(0);",
@@ -81,7 +81,17 @@ for (const [request, stopBenchmark] of stops) {
         stdio: ["ignore", "ignore", "pipe", "ipc"],
       });
       const exited = new Promise((resolve) => benchmark.once("exit", (code, signal) => resolve({ code, signal })));
-      await new Promise((resolve) => benchmark.stderr.once("data", resolve));
+      // The service writes its process id before its line, so the line is the start of the service and not another text of
+      // the benchmark, such as the failure of the start.
+      let stderr = "";
+      await new Promise((resolve, reject) => {
+        benchmark.stderr.setEncoding("utf8");
+        benchmark.stderr.on("data", (chunk) => {
+          stderr += chunk;
+          if (stderr.includes("started\n")) resolve();
+        });
+        benchmark.once("exit", () => reject(new Error(`the benchmark ended before its service started: ${stderr}`)));
+      });
       stopBenchmark(benchmark);
       assert.deepEqual(await exited, { code: 1, signal: null });
       const pid = Number(readFileSync(pidFile, "utf8"));

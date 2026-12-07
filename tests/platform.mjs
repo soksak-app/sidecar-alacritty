@@ -126,3 +126,22 @@ export function nodeProgram(folder, name, body) {
   ].join("\n"));
   return { file, env: { NODE_OPTIONS: `--import ${JSON.stringify(pathToFileURL(module).href)}` } };
 }
+
+/**
+ * Writes a program `name` into folder like `nodeProgram`, for a program whose first argument can start with `--`. On macOS
+ * and Linux it is the script of `nodeProgram`, which node starts with every argument after the script. On Windows the copy of
+ * node of `nodeProgram` reads such an argument as an option of node and ends with `bad option` before its module runs, so
+ * there the program is a single executable application of node (`node --build-sea`), which hands every argument to its
+ * script. It returns the file and the variables that its environment needs.
+ */
+export function nodeExecutable(folder, name, body) {
+  if (!windows) return nodeProgram(folder, name, body);
+  const script = path.join(folder, `${name}-main.cjs`);
+  writeFileSync(script, `const write = (stream, text) => new Promise((resolve) => stream.write(text, resolve));\n(async () => {\n${body}\n})();\n`);
+  const config = path.join(folder, `${name}-sea.json`);
+  const file = path.join(folder, `${name}.exe`);
+  writeFileSync(config, JSON.stringify({ main: script, output: file, disableExperimentalSEAWarning: true, useCodeCache: false }));
+  const result = spawnSync(process.execPath, ["--build-sea", config], { encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`node --build-sea failed: ${result.stderr}${result.error ?? ""}`);
+  return { file, env: {} };
+}
