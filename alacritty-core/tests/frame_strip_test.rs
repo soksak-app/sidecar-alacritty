@@ -418,13 +418,16 @@ fn a_held_surface_is_not_drawn_into_until_it_is_released() {
     }
 }
 
-// A Linux host copies each frame and holds none (core docs/spec/native-surfaces.md#image-frames-on-linux), so a frame of
-// Linux refuses a hold and a release.
-#[cfg(target_os = "linux")]
+// A Linux or Windows host copies each frame and holds none (core docs/spec/native-surfaces.md#image-frames-on-linux and
+// #image-frames-on-windows), so a frame of Linux or Windows refuses a hold and a release.
+#[cfg(any(target_os = "linux", windows))]
 #[test]
-fn a_linux_frame_refuses_a_hold_and_a_release() {
+fn a_frame_without_lease_mode_refuses_a_hold_and_a_release() {
     let frame = Frame::new_strip(64, 32).expect("strip frame");
-    let refused = Err("image lease is not implemented on linux".to_string());
+    let refused = Err(format!(
+        "image lease is not implemented on {}",
+        std::env::consts::OS
+    ));
     assert_eq!(frame.hold(0), refused, "a hold is refused");
     assert_eq!(frame.release(0), refused, "a release is refused");
 }
@@ -610,6 +613,8 @@ fn the_draws_of_a_frame_create_the_paint_objects_once() {
         7,
         "two cairo surfaces and their contexts, a pango context and layout and a font description",
     );
+    #[cfg(windows)]
+    let (count, created) = (2, "a device context over the section and a font");
     assert_eq!(first, count, "the first draw creates {created}");
     for (index, ch) in ["#", "%", "&"].into_iter().enumerate() {
         screen.lines[index % 3][3].ch = Some(ch.into());

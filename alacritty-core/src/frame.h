@@ -2,8 +2,8 @@
 #define SOKSAK_FRAME_H
 
 // The native frame interface. platform/darwin/frame.m implements it with CoreText and IOSurface,
-// platform/linux/frame.c with pango, cairo and a sealed memfd, and platform/windows/frame.c, which creates no frame and no
-// font yet (docs/spec/alacritty-core.md#windows-platform); alacritty-core/src/frame.rs calls it.
+// platform/linux/frame.c with pango, cairo and a sealed memfd, and platform/windows/frame.c with GDI, Uniscribe and a
+// section backed by the paging file (docs/spec/alacritty-core.md#windows-platform); alacritty-core/src/frame.rs calls it.
 
 #include <stdint.h>
 #include <stddef.h>
@@ -122,8 +122,8 @@ Frame* frame_new_strip(uint32_t width_px, uint32_t height_px);
 #ifdef __APPLE__
 // A frame keeps a pool of target surfaces. frame_hold marks the target with the surface id as held by the host, and
 // frame_release returns it; a draw writes only a target that is neither held nor in use, and creates one otherwise.
-// Both return -1 for an id that the frame does not have, and frame_release also for a target that is not held. Linux has
-// no lease mode, so its frame has one target and neither function.
+// Both return -1 for an id that the frame does not have, and frame_release also for a target that is not held. Linux and
+// Windows have no lease mode, so their frame has one target and neither function.
 int frame_hold(Frame *frame, uint32_t id);
 int frame_release(Frame *frame, uint32_t id);
 #endif
@@ -142,7 +142,7 @@ typedef struct {
     uint32_t serialized;
     // The pool at the selection of the target of the draw: the identifier of the selected target, the count of targets
     // after the selection, and of the targets before the selection the count that the host held and the count of the others
-    // that were in use. The one target of a Linux frame has the identifier 0 and is never held or in use.
+    // that were in use. The one target of a Linux or Windows frame has the identifier 0 and is never held or in use.
     uint32_t target;
     uint32_t targets;
     uint32_t targets_held;

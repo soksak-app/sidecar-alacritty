@@ -267,8 +267,8 @@ pub struct CFrame {
     _private: [u8; 0],
 }
 
-// The native frame holds no state bound to a thread (an IOSurface on macOS, memory of the process on Linux), so a frame
-// can be sent between threads.
+// The native frame holds no state bound to a thread (an IOSurface on macOS, memory of the process on Linux, a section and
+// the GDI objects of the process on Windows), so a frame can be sent between threads.
 unsafe impl Send for CFrame {}
 unsafe impl Sync for CFrame {}
 
