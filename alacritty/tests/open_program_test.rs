@@ -2,6 +2,9 @@
 // real PTY: a program named by its path or by its name in PATH starts with its arguments and without a shell, and each invalid
 // value is refused with an explicit error. Each wait ends on the first line that answers it, a notice or an error, so a refused
 // request fails the assertion instead of blocking the test.
+// The tests whose session starts a program are Unix only: the program is a sh script (fixtures/programs/argument-program.sh
+// made executable by its mode, or `sh -c`), the browser of a session is a pair of shell scripts, and the child service is
+// reached through its Unix socket, which Windows does not have (S266-6). The refusals of invalid values run on every platform.
 #[path = "../src/engine.rs"]
 #[allow(dead_code)]
 mod engine;
@@ -12,6 +15,7 @@ use engine::AlacrittyEngine;
 use serde_json::{Value, json};
 use soksak_sidecar_alacritty_core::events::{EventLog, Options};
 use soksak_sidecar_alacritty_core::protocol::{Engine, make_default_session_port_factory, serve};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -94,11 +98,13 @@ async fn next_answer<R: tokio::io::AsyncRead + Unpin>(lines: &mut Lines<BufReade
 }
 
 /// The time limit of one step of a child service: the wait for a reply or for the end of the service process.
+#[cfg(unix)]
 const STEP_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A persistent service that runs as a child process of the test, with its own environment. The service publishes its endpoint
 /// on its ready line, and the test connects to the socket of that endpoint and sends the hello of the persistent protocol
 /// (core docs/spec/persistent-services.md#service-transport).
+#[cfg(unix)]
 struct ChildService {
     child: tokio::process::Child,
     stdout: Lines<BufReader<tokio::process::ChildStdout>>,
@@ -107,6 +113,7 @@ struct ChildService {
 }
 
 /// Starts the service binary of the crate as a child process whose `HOME` is `home`, with the folders of `root`, and says hello.
+#[cfg(unix)]
 async fn start_child_service(home: &std::path::Path, root: &std::path::Path) -> ChildService {
     let service_dir = root.join("service");
     let log_dir = root.join("logs");
@@ -170,6 +177,7 @@ async fn start_child_service(home: &std::path::Path, root: &std::path::Path) -> 
     }
 }
 
+#[cfg(unix)]
 impl ChildService {
     /// Writes the lines of the host.
     async fn send(&mut self, lines: &[Value]) {
@@ -265,6 +273,7 @@ fn open_lines(open: Value) -> Vec<Value> {
 
 /// Writes a program that prints its argument count and its arguments as the notice `argv-<count>-<arguments>`, then stays until its
 /// input ends, and returns its path.
+#[cfg(unix)]
 fn argument_program(directory: &std::path::Path) -> std::path::PathBuf {
     let program = directory.join("argument-program");
     std::fs::write(
@@ -278,6 +287,7 @@ fn argument_program(directory: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// The notice text of a notice answer.
+#[cfg(unix)]
 fn notice(answer: &Value) -> String {
     answer["body"]["message"]
         .as_str()
@@ -285,6 +295,7 @@ fn notice(answer: &Value) -> String {
         .to_string()
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_named_by_its_path_starts_with_its_arguments_and_no_shell() {
     let mut service = start_service();
@@ -301,6 +312,7 @@ async fn a_program_named_by_its_path_starts_with_its_arguments_and_no_shell() {
     service.end().await;
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_named_by_its_name_resolves_through_path() {
     let mut service = start_service();
@@ -317,6 +329,7 @@ async fn a_program_named_by_its_name_resolves_through_path() {
     service.end().await;
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_relative_program_path_resolves_from_the_directory_of_the_session() {
     let mut service = start_service();
@@ -414,6 +427,7 @@ async fn each_invalid_open_value_is_refused_with_an_explicit_error() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_relative_program_without_directory_resolves_from_home() {
     // The service runs with HOME set to the folder that holds the program. The test process keeps its own HOME, and the
@@ -437,6 +451,7 @@ async fn a_relative_program_without_directory_resolves_from_home() {
     service.end().await;
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shutdown_with_a_live_session_ends_the_service_once_the_client_leaves() {
     // The service stays running with the session of the client, and the shutdown request is sent without close-owner. The

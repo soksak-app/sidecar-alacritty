@@ -1,6 +1,8 @@
 // The CPU time of a strip frame draw at the 1520x1228 size of the specification, for one changed row, every row changed by
 // content and a one-line scroll of a full screen. It measures time, so it runs only when named:
 // `cargo test --release -p soksak-sidecar-alacritty-core --test frame_benchmark_test -- --ignored --nocapture`.
+// Unix only: the CPU time of the thread is clock_gettime of CLOCK_THREAD_CPUTIME_ID, which Windows does not have (S266-6).
+#![cfg(unix)]
 use soksak_sidecar_alacritty_core::TerminalTheme;
 use soksak_sidecar_alacritty_core::frame::{CursorRender, Frame, UnfocusedCursor, metrics};
 use soksak_sidecar_alacritty_core::protocol::{Cell, Cursor, CursorShape, Screen};

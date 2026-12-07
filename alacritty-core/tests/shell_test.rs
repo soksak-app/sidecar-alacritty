@@ -1,26 +1,31 @@
 // The shell that a terminal session opens: the setting value login is the login shell of the
-// account, and the shell starts as a login shell.
+// account, and the shell starts as a login shell. The sessions of these tests run sh, zsh and bash, which Windows does not
+// have, so they run on Unix; the choice of the shell and of the start directory has a form of each platform (S266-6).
 #[path = "support/events_test.rs"]
 mod events_test;
 
-use std::ffi::CStr;
+#[cfg(unix)]
 use std::fs::OpenOptions;
-use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::sync::{Mutex, OnceLock};
 
+#[cfg(unix)]
 use soksak_sidecar_alacritty_core::DaemonEvent;
-use soksak_sidecar_alacritty_core::pty::{
-    PtyService, ShellOwner, resolve_directory, resolve_shell,
-};
+#[cfg(unix)]
+use soksak_sidecar_alacritty_core::pty::{PtyService, ShellOwner};
+use soksak_sidecar_alacritty_core::pty::{resolve_directory, resolve_shell};
+#[cfg(unix)]
 use tokio::time::{Duration, timeout};
 
 /// The owner of a shell of a service on standard input and output, which no surface owns.
+#[cfg(unix)]
 const NO_OWNER: ShellOwner<'static> = ShellOwner {
     owner: "",
     surface: "",
 };
 
 // Runs one at a time with the other PTY checks of the same workspace.
+#[cfg(unix)]
 fn native_pty_test_lock() -> std::fs::File {
     static LOCAL: OnceLock<Mutex<()>> = OnceLock::new();
     let _local = LOCAL.get_or_init(|| Mutex::new(())).lock().unwrap();
@@ -32,13 +37,14 @@ fn native_pty_test_lock() -> std::fs::File {
         .truncate(false)
         .open(path)
         .expect("open native PTY test lock");
-    let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-    assert_eq!(result, 0, "lock native PTY tests");
+    file.lock().expect("lock native PTY tests");
     file
 }
 
+#[cfg(unix)]
 #[test]
 fn login_resolves_to_the_account_login_shell() {
+    use std::ffi::CStr;
     let entry = unsafe { libc::getpwuid(libc::getuid()) };
     assert!(
         !entry.is_null(),
@@ -51,6 +57,15 @@ fn login_resolves_to_the_account_login_shell() {
     assert_eq!(resolve_shell("login").unwrap(), expected);
 }
 
+// Windows keeps no shell in the account: the login shell is the command interpreter that ComSpec names (S266-6).
+#[cfg(windows)]
+#[test]
+fn login_resolves_to_the_command_interpreter() {
+    let expected = std::env::var("ComSpec").expect("ComSpec names the command interpreter");
+    assert_eq!(resolve_shell("login").unwrap(), expected);
+}
+
+#[cfg(unix)]
 #[test]
 fn an_explicit_shell_must_be_an_executable_absolute_path() {
     assert_eq!(resolve_shell("/bin/sh").unwrap(), "/bin/sh");
@@ -63,6 +78,34 @@ fn an_explicit_shell_must_be_an_executable_absolute_path() {
     }
 }
 
+// On Windows a shell runs when its extension is one of PATHEXT, so a file of another extension is not a shell (S266-6).
+#[cfg(windows)]
+#[test]
+fn an_explicit_shell_must_be_an_executable_absolute_path() {
+    let interpreter = std::env::var("ComSpec").expect("ComSpec names the command interpreter");
+    assert_eq!(resolve_shell(&interpreter).unwrap(), interpreter);
+    let text = tempfile::Builder::new()
+        .suffix(".txt")
+        .tempfile()
+        .expect("create a text file");
+    let text = text.path().to_str().unwrap().to_string();
+    for invalid in [
+        "",
+        "cmd.exe",
+        r"System32\cmd.exe",
+        r"C:\nonexistent\shell.exe",
+        text.as_str(),
+    ] {
+        let error = resolve_shell(invalid).unwrap_err();
+        assert!(
+            error.contains("terminal shell"),
+            "{invalid:?} was not rejected with a terminal shell error: {error}"
+        );
+    }
+}
+
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_shell_starts_as_a_login_shell() {
     let _lock = native_pty_test_lock();
@@ -98,6 +141,7 @@ async fn a_session_shell_starts_as_a_login_shell() {
 
 /// Collects output until it satisfies the predicate. If it is not satisfied in time, returns false
 /// with the output collected so far.
+#[cfg(unix)]
 async fn collect_until(
     rx: &mut tokio::sync::mpsc::Receiver<DaemonEvent>,
     output: &mut String,
@@ -122,6 +166,7 @@ async fn collect_until(
 }
 
 /// Checks whether the needles appear in the output in this order.
+#[cfg(unix)]
 fn in_order(output: &str, needles: &[&str]) -> bool {
     let mut rest = output;
     for needle in needles {
@@ -133,6 +178,7 @@ fn in_order(output: &str, needles: &[&str]) -> bool {
     true
 }
 
+#[cfg(unix)]
 fn startup_directory(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     let directory = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
@@ -143,6 +189,8 @@ fn startup_directory(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     directory
 }
 
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_zsh_session_reads_the_user_startup_files_and_reports_prompt_and_command_marks() {
     let _lock = native_pty_test_lock();
@@ -211,6 +259,8 @@ async fn a_zsh_session_reads_the_user_startup_files_and_reports_prompt_and_comma
     );
 }
 
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bash_session_stays_a_login_shell_keeps_the_user_prompt_command_and_reports_marks() {
     let _lock = native_pty_test_lock();
@@ -332,6 +382,8 @@ async fn a_bash_session_stays_a_login_shell_keeps_the_user_prompt_command_and_re
     );
 }
 
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bash_debug_trap_from_the_startup_files_is_kept_and_no_marks_are_reported() {
     let _lock = native_pty_test_lock();
@@ -368,6 +420,8 @@ async fn a_bash_debug_trap_from_the_startup_files_is_kept_and_no_marks_are_repor
     );
 }
 
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_resize_during_bash_startup_does_not_report_a_command_at_the_first_prompt() {
     let _lock = native_pty_test_lock();
@@ -403,6 +457,7 @@ async fn a_resize_during_bash_startup_does_not_report_a_command_at_the_first_pro
 
 /// Opens `shell` with the startup files in a folder that `variable` names, and returns the
 /// service, the session and its output channel.
+#[cfg(unix)]
 fn open_marked_shell(
     shell: &str,
     variable: &str,
@@ -420,6 +475,8 @@ fn open_marked_shell(
     (service, session, rx)
 }
 
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn zsh_marks_each_line_of_its_prompts_and_keeps_the_user_prompts_for_commands() {
     let _lock = native_pty_test_lock();
@@ -493,6 +550,8 @@ async fn zsh_marks_each_line_of_its_prompts_and_keeps_the_user_prompts_for_comma
     );
 }
 
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bash_marks_each_line_break_of_its_prompt_and_keeps_the_user_prompt_for_commands() {
     let _lock = native_pty_test_lock();
@@ -550,6 +609,7 @@ async fn bash_marks_each_line_break_of_its_prompt_and_keeps_the_user_prompt_for_
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_start_directory_must_be_an_existing_absolute_directory() {
     assert_eq!(resolve_directory("/tmp").unwrap(), "/tmp");
@@ -562,6 +622,27 @@ fn a_start_directory_must_be_an_existing_absolute_directory() {
     }
 }
 
+// The same rule with the paths of Windows (S266-6).
+#[cfg(windows)]
+#[test]
+fn a_start_directory_must_be_an_existing_absolute_directory() {
+    let folder = tempfile::tempdir().expect("create a folder");
+    let start = folder.path().to_str().unwrap().to_string();
+    assert_eq!(resolve_directory(&start).unwrap(), start);
+    let file = folder.path().join("file.txt");
+    std::fs::write(&file, "").expect("create a file");
+    let file = file.to_str().unwrap().to_string();
+    for invalid in ["", "tmp", r"C:\nonexistent\directory", file.as_str()] {
+        let error = resolve_directory(invalid).unwrap_err();
+        assert!(
+            error.contains("terminal directory"),
+            "{invalid:?} was not rejected with a terminal directory error: {error}"
+        );
+    }
+}
+
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_starts_in_the_requested_directory() {
     let _lock = native_pty_test_lock();
@@ -600,6 +681,7 @@ async fn a_session_starts_in_the_requested_directory() {
 
 /// The directory URI that the shell reports: percent-encodes each byte that is not an unreserved
 /// character or `/`.
+#[cfg(unix)]
 fn directory_uri(path: &std::path::Path) -> String {
     let host = soksak_sidecar_alacritty_core::directory_uri::host_name().unwrap();
     let mut encoded = String::new();
@@ -613,6 +695,7 @@ fn directory_uri(path: &std::path::Path) -> String {
     format!("\x1b]7;file://{host}{encoded}\x07")
 }
 
+#[cfg(unix)]
 async fn reports_its_directory(shell: &str, variable: &str, files: &[(&str, &str)]) {
     let _lock = native_pty_test_lock();
     let home = startup_directory(&format!("soksak-{variable}-osc7-test"), files);
@@ -651,17 +734,22 @@ async fn reports_its_directory(shell: &str, variable: &str, files: &[(&str, &str
     assert!(changed, "{shell} did not report / after cd: {output:?}");
 }
 
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn zsh_reports_its_working_directory_before_each_prompt() {
     reports_its_directory("/bin/zsh", "ZDOTDIR", &[(".zshrc", "PS1='T> '\n")]).await;
 }
 
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bash_reports_its_working_directory_before_each_prompt() {
     reports_its_directory("/bin/bash", "HOME", &[(".bash_profile", "PS1='T> '\n")]).await;
 }
 
 /// The service whose environment holds a surface and a configuration directory that its children would inherit.
+#[cfg(unix)]
 fn service_with_inherited_variables() -> PtyService {
     PtyService::new(events_test::TestEvents::new().handle()).with_environment(vec![
         (
@@ -677,6 +765,7 @@ fn service_with_inherited_variables() -> PtyService {
 
 /// Opens a session shell of `owner` on `service`, prints its surface and configuration directory as
 /// `ENV=<surface>|<config>` and returns whether the output holds `expected`, with the output.
+#[cfg(unix)]
 async fn shell_variables(
     service: &PtyService,
     owner: ShellOwner<'_>,
@@ -701,6 +790,8 @@ async fn shell_variables(
 
 // core docs/spec/sidecars.md#processes-of-a-surface: the process of a surface names the surface and the
 // configuration directory, and replaces the values that the environment of the sidecar holds.
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_shell_names_its_surface_and_config_directory() {
     let _lock = native_pty_test_lock();
@@ -714,6 +805,8 @@ async fn a_session_shell_names_its_surface_and_config_directory() {
 }
 
 // A process that belongs to no surface starts without SOKSAK_SURFACE.
+// Unix only: the session runs sh, zsh or bash, which Windows does not have (S266-6).
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_shell_without_a_surface_has_no_surface_variable() {
     let _lock = native_pty_test_lock();
