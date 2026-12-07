@@ -81,13 +81,14 @@ fn write_file(path: &Path, content: &str) -> Result<(), String> {
         .map_err(|error| format!("write shell integration file {}: {error}", path.display()))?;
     file.write_all(content.as_bytes())
         .map_err(|error| format!("write shell integration file {}: {error}", path.display()))?;
-    file.persist(path).map_err(|error| {
-        format!(
-            "install shell integration file {}: {}",
-            path.display(),
-            error.error
-        )
-    })?;
+    // The replace of the platform puts the file in place with POSIX semantics, also over a file that another session
+    // replaces or reads at the same moment; the persist of tempfile calls MoveFileExW on Windows, which refuses that (S266-10).
+    // The temporary path removes its file when the replace failed.
+    let temporary = file.into_temp_path();
+    files::replace(&temporary, path)
+        .map_err(|error| format!("install shell integration file {}: {error}", path.display()))?;
+    // silent: the file is at path now, and keep only stops the removal of the temporary name, which no longer exists.
+    let _ = temporary.keep();
     Ok(())
 }
 
