@@ -332,11 +332,17 @@ async fn pty_measurement_rejects_unknown_and_closed_sessions() {
 // A child that writes one word without a line end and ends at once leaves that word in the output of the session, before
 // the end of the session. On Windows the pseudoconsole hands that output over only at its close: the session closes it
 // after the end of the child and reads its output pipe until the pipe ends (S266-13).
+// The wait for the end has no time limit of its own: the end of the session is an event, each step of it is an event of
+// the system (the end of the child, the end of the pseudoconsole), and the limit of .config/nextest.toml bounds a session
+// that does not end. A limit of 10 s failed under the load of the whole run on Windows after the whole output had arrived,
+// with no record of which step took the time, so the test prints the time of each output, of the record of the reaper and
+// of the end, which nextest shows also for a test that it ends (S266-15).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_last_word_of_a_child_that_ends_at_once_reaches_the_session() {
     let _test_lock = lifecycle_test_lock().await;
     let _native_test_lock = native_pty_test_lock();
-    let service = PtyService::new(events_test::TestEvents::new().handle());
+    let events = events_test::TestEvents::new();
+    let service = PtyService::new(events.handle());
     let (tx, mut rx) = soksak_sidecar_alacritty_core::pty::output_channel();
     let (program, args) = if cfg!(windows) {
         (
@@ -353,27 +359,38 @@ async fn the_last_word_of_a_child_that_ends_at_once_reaches_the_session() {
             vec!["-c".to_string(), "printf lastword".into()],
         )
     };
+    let started = std::time::Instant::now();
     let session = service
         .open(&program, &args, None, 80, 24, tx)
         .expect("PTY setup failed; real PTY errors must fail this test");
+    eprintln!("{:?}: the session opened", started.elapsed());
     let mut output = Vec::new();
-    let ended = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            match rx.recv().await {
+    let mut reaped = false;
+    // timer observation: the record of the reaper has no event that the test can await, so its time is read every 100 ms;
+    // the reading bounds nothing.
+    let mut observe = tokio::time::interval(std::time::Duration::from_millis(100));
+    loop {
+        tokio::select! {
+            event = rx.recv() => match event {
                 Some(soksak_sidecar_alacritty_core::DaemonEvent::Output { data, .. }) => {
-                    output.extend(data)
+                    eprintln!("{:?}: output {:?}", started.elapsed(), String::from_utf8_lossy(&data));
+                    output.extend(data);
                 }
-                Some(soksak_sidecar_alacritty_core::DaemonEvent::Exit { .. }) | None => return,
+                Some(soksak_sidecar_alacritty_core::DaemonEvent::Exit { .. }) | None => {
+                    eprintln!("{:?}: the end of the session", started.elapsed());
+                    break;
+                }
                 Some(_) => {}
+            },
+            _ = observe.tick(), if !reaped => {
+                if !events.named("sidecar.alacritty.session_exit").is_empty() {
+                    reaped = true;
+                    eprintln!("{:?}: the reaper reaped the child", started.elapsed());
+                }
             }
         }
-    })
-    .await;
+    }
     let text = String::from_utf8_lossy(&output);
-    assert!(
-        ended.is_ok(),
-        "the session did not end within 10 s; output {text:?}"
-    );
     // A pseudoconsole of Windows writes its own control sequences around the output of the program.
     assert!(
         text.contains("lastword"),
