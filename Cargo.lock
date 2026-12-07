@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "soksak-sidecar-alacritty"
-version = "0.0.13"
+version = "0.0.14"
 dependencies = [
  "alacritty_terminal",
  "base64 0.22.1",
@@ -966,7 +966,7 @@ dependencies = [
 
 [[package]]
 name = "soksak-sidecar-alacritty-core"
-version = "0.0.13"
+version = "0.0.14"
 dependencies = [
  "async-trait",
  "base64 0.21.7",
