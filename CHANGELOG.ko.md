@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-13: Windows에서 program의 마지막 출력은 64 KiB를 넘어도 session의 끝 전에 온전히 session에 닿는다.
 - S266-10: Windows에서 service가 replace하는 모든 file(shell integration, `endpoint.json` 등)은 POSIX semantics로 replace되므로, 그 순간 file을 읽는 session이나 host가 replace를 막지 않는다.
 - S266-8: Windows에서 `messages.register`와 `open`이 Windows의 absolute path를 받고, 등록된 folder의 제거나 rename이 그 registration을 닫으며, policy watch는 log folder가 저장하는 line에 깨어나지 않는다.
 - S266-6: 모든 test target이 Windows에서 compile된다. Windows에도 있는 계약의 test는 그 Windows 형태로 그곳에서 돌고, POSIX program이나 호출이 필요한 test는 code에 이유를 적고 Unix에서 돈다.

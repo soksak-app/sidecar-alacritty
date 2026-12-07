@@ -1,5 +1,6 @@
 # Changelog
 
+- S266-13: On Windows the last output of a program reaches the session whole, also beyond 64 KiB, before the end of the session.
 - S266-10: On Windows every file that the service replaces, such as the shell integration and `endpoint.json`, is replaced with POSIX semantics, so a session or a host that reads the file at that moment does not stop the replace.
 - S266-8: On Windows `messages.register` and `open` take the absolute paths of Windows, the removal or the rename of a registered folder closes its registration, and the policy watch does not wake for the lines that the log folder stores.
 - S266-6: Every test target compiles on Windows: a test of a contract that Windows has runs there in its Windows form, and a test that needs a POSIX program or call runs on Unix with its reason in the code.
